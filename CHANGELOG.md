@@ -6,6 +6,8 @@ The format is loosely based on Keep a Changelog.
 
 ## Unreleased
 
+## 0.1.0-alpha.1 - 2026-03-22
+
 ### Added
 
 - async-first Rust market-data engine foundation

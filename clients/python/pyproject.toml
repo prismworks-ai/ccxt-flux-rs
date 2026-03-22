@@ -7,11 +7,36 @@ name = "ccxt-flux-sidecar"
 version = "0.1.0"
 description = "Thin Python client for the ccxt-flux sidecar."
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+authors = [
+  { name = "PrismWorks AI Inc." }
+]
+keywords = ["ccxt", "bybit", "sidecar", "market-data", "orderbook", "websocket"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Topic :: Software Development :: Libraries",
+  "Topic :: Office/Business :: Financial",
+]
 dependencies = [
   "aiohttp>=3.10",
 ]
 
+[project.urls]
+Homepage = "https://github.com/prismworks-ai/ccxt-flux-rs/tree/main/clients/python"
+Repository = "https://github.com/prismworks-ai/ccxt-flux-rs"
+Issues = "https://github.com/prismworks-ai/ccxt-flux-rs/issues"
+Documentation = "https://github.com/prismworks-ai/ccxt-flux-rs/blob/main/docs/exchanges/BYBIT.md"
+
 [tool.setuptools.package-dir]
 "" = "src"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ccxt_flux_sidecar = ["py.typed"]

@@ -67,6 +67,13 @@ Bybit integration examples:
 
 See [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md).
 
+Current distribution status:
+
+- GitHub repo and prereleases: yes
+- npm package: metadata prepared, not published yet
+- PyPI package: metadata prepared, not published yet
+- crates.io crates: not published yet
+
 ## Project Direction
 
 This is not intended to be a full rewrite of CCXT in Rust.
@@ -291,6 +298,7 @@ Project policies:
 - [SECURITY.md](SECURITY.md)
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [CHANGELOG.md](CHANGELOG.md)
+- [docs/RELEASING.md](docs/RELEASING.md)
 
 ## Roadmap
 
