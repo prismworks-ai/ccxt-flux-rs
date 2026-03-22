@@ -4,7 +4,11 @@ Thin TypeScript client for the versioned `ccxt-flux-sidecar` HTTP/SSE surface.
 
 For the full Bybit integration flow, see [docs/exchanges/BYBIT.md](/Users/rishirandhawa/projects/ccxt-flux-rs/docs/exchanges/BYBIT.md).
 
-This package metadata is prepared for future npm publication, but it is not published yet.
+Published on npm:
+
+```bash
+npm install @ccxt-flux/sidecar-client@alpha
+```
 
 Example:
 

@@ -70,9 +70,17 @@ See [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md).
 Current distribution status:
 
 - GitHub repo and prereleases: yes
-- npm package: scope claimed, publish blocked by invalid npm token
-- PyPI package: publish blocked by token or permission mismatch
+- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.2`
+- PyPI package: published as `ccxt-flux-sidecar==0.1.0a2`
 - crates.io crates: published at `0.1.0-alpha.2`
+
+Install:
+
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2
+npm install @ccxt-flux/sidecar-client@alpha
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+```
 
 ## Project Direction
 
