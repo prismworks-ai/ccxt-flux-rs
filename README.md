@@ -7,6 +7,8 @@
 
 `ccxt-flux-rs` is a Rust market data engine for CCXT users who need reliable, high-performance exchange streaming.
 
+This repository is published under the `prismworks-ai` organization and maintained by `PrismWorks AI Inc.`.
+
 The project is focused on one hard problem: turning exchange-specific WebSocket feeds and REST snapshots into deterministic, normalized, live market state that applications can trust.
 
 The library is being built async-first. Network transport, subscription orchestration, and snapshot fetching are async; parsing and local state projection stay synchronous inside that runtime.

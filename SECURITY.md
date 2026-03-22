@@ -18,6 +18,8 @@ Do not open a public issue for a suspected vulnerability.
 
 Instead, report it privately to the maintainer through the security contact configured for the repository host. If no dedicated security contact exists yet, use a private maintainer contact rather than a public issue.
 
+For repository ownership purposes, the project is maintained under `PrismWorks AI Inc.` through the `prismworks-ai` organization.
+
 Please include:
 
 - affected crate or file
