@@ -1,0 +1,1 @@
+{"captured_at_ms":1700000000100,"exchange":"bybit","symbol":"BTCUSDT","channel":"orderbook","source":"WebSocket","path":null,"payload":"{\"success\":false,\"ret_msg\":\"too many sessions\",\"op\":\"subscribe\"}"}

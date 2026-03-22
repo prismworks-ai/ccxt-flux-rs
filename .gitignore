@@ -1,0 +1,44 @@
+# Build outputs
+/target/
+
+# Editors and OS files
+.DS_Store
+.idea/
+.vscode/
+.zed/
+.fleet/
+
+# Local secrets
+.env
+.env.*
+!.env.example
+.envrc
+.direnv/
+
+# Local planning and private notes
+/.ai-context/
+/AGENTS.md
+/todo/
+/todo/**
+
+# Local captures and logs
+/captures/
+*.log
+
+# Python client local artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# TypeScript client local artifacts
+node_modules/
+dist/
+coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*

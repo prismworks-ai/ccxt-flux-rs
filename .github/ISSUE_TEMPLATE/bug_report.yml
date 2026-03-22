@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a correctness, runtime, sidecar, or documentation bug
+title: "[bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For this project, the most useful reports are concrete and reproducible.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is broken?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Bybit adapter
+        - Hydration engine
+        - Sidecar API
+        - Python client
+        - TypeScript client
+        - Docs
+        - CI / tooling
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Exact steps, payloads, commands, or fixture details
+      placeholder: |
+        1. Run ...
+        2. Connect to ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Logs or test output
+      description: Paste relevant logs, replay failures, or stack traces
+      render: text

@@ -1,0 +1,36 @@
+name: Bybit Soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      soak_seconds:
+        description: Soak duration in seconds
+        required: false
+        default: "300"
+  schedule:
+    - cron: "0 7 * * *"
+
+concurrency:
+  group: bybit-soak
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUST_BACKTRACE: "1"
+      CCXT_FLUX_BYBIT_SYMBOL: BTCUSDT
+      CCXT_FLUX_BYBIT_SOAK_SECS: ${{ inputs.soak_seconds || '300' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run ignored Bybit soak test
+        run: cargo test -p ccxt-flux-adapters --test bybit_live bybit_live_soak_maintains_live_book_for_window -- --ignored --nocapture

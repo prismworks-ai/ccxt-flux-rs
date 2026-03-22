@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to this project should be documented in this file.
+
+The format is loosely based on Keep a Changelog.
+
+## Unreleased
+
+### Added
+
+- async-first Rust market-data engine foundation
+- Bybit V5 public market-data adapter
+- order book hydration, replay, reconnect, and resync-aware recovery
+- sidecar service with versioned `v1alpha1` API and stream registry
+- thin Python and TypeScript sidecar clients
+- replay fixtures, adapter conformance coverage, and sidecar runner tests
+
+### Documentation
+
+- exchange support matrix in the main README
+- Bybit-specific integration guide
+- contribution, testing, security, and operations docs

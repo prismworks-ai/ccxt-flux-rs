@@ -1,0 +1,19 @@
+{
+  "name": "@ccxt-flux/sidecar-client",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Thin TypeScript client for the ccxt-flux sidecar.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "eventsource": "^3.0.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

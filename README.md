@@ -1,0 +1,285 @@
+# ccxt-flux-rs
+
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
+![Async First](https://img.shields.io/badge/runtime-async--first-0a7ea4)
+![Bybit V5](https://img.shields.io/badge/exchange-Bybit%20V5-18181b)
+
+`ccxt-flux-rs` is a Rust market data engine for CCXT users who need reliable, high-performance exchange streaming.
+
+The project is focused on one hard problem: turning exchange-specific WebSocket feeds and REST snapshots into deterministic, normalized, live market state that applications can trust.
+
+The library is being built async-first. Network transport, subscription orchestration, and snapshot fetching are async; parsing and local state projection stay synchronous inside that runtime.
+
+## Project Direction
+
+This is not intended to be a full rewrite of CCXT in Rust.
+
+The goal is to build a real-time data engine that:
+
+- normalizes exchange market data into CCXT-compatible shapes
+- solves order book hydration correctly
+- handles sequence gaps, re-syncs, and recovery
+- provides a strong Rust core first, with bindings added later if justified
+
+## Why This Exists
+
+Many teams can open a WebSocket.
+
+Far fewer teams implement exchange-grade state management correctly across:
+
+- REST snapshot plus WebSocket diff synchronization
+- sequence validation
+- dropped message detection
+- exchange-specific reconciliation rules
+- recovery after disconnects or stale books
+
+`ccxt-flux-rs` is meant to make that layer reusable, testable, and fast.
+
+## Initial Scope
+
+The first versions of this project will prioritize:
+
+- a small number of major exchanges
+- correctness over breadth
+- deterministic replayable state transitions
+- CCXT-compatible output models at the public API boundary
+
+Current first adapter target:
+
+- Bybit V5 public market data streams
+
+The internal engine may use stricter or more efficient Rust-native representations where needed, then convert to compatible external structures.
+
+## Exchange Support
+
+Only exchanges listed here have an implemented adapter or product surface.
+
+| Exchange | Exchange API | Current Scope | Product Surface | Exchange Guide |
+| --- | --- | --- | --- | --- |
+| Bybit | V5 public market data | Public order book hydration, replay, reconnect, resync, sidecar delivery | Rust runtime and `ccxt-flux-sidecar` | [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md) |
+
+## Non-Goals
+
+At least initially, this project does not aim to:
+
+- replace the entire CCXT ecosystem
+- support every exchange from day one
+- optimize for trading execution before data correctness is solid
+- ship Python or Node bindings before the Rust engine is stable
+
+## Planned Capabilities
+
+- WebSocket adapters for selected exchanges
+- REST snapshot fetch and reconciliation pipeline
+- normalized `Ticker`, `Trade`, and `OrderBook` models
+- deterministic order book hydration
+- gap detection and automatic recovery
+- replay tests using recorded exchange payloads
+- latency and state health metrics
+
+## Implemented Foundation
+
+Current implemented pieces:
+
+- standardized adapter contracts for capabilities, transport, snapshots, and hydration policy
+- async runtime foundation for connect, subscribe, snapshot bootstrap, and event intake
+- concrete Tokio WebSocket and reqwest-based snapshot client implementations
+- automatic Rustls provider bootstrap inside the built-in runtime clients
+- structured tracing around connect, snapshot, hydration, and recovery paths
+- runtime metrics instrumentation for connect attempts, snapshot latency, hydration outcomes, and engine health
+- Prometheus exporter wiring in the Bybit example
+- raw websocket and snapshot payload capture as JSONL for replay/debugging
+- first sidecar service foundation with a versioned API, stream registry, and thin Python/TypeScript client scaffolds
+- typed subscription model for market data channels
+- Bybit V5 public parser for trades, tickers, and order book messages
+- generic order book hydrator with buffering, sequence tracking, and resync signaling
+- replay-based hydration tests
+- reusable adapter conformance helpers in `ccxt-flux-testing`
+- a Bybit integration test that exercises the shared adapter contract
+- captured JSONL replay helpers in `ccxt-flux-testing`
+- Bybit replay fixture tests for successful and captured-failure paths
+- stricter Bybit parser invariants for topic/data symbol matching, snapshot ordering, duplicate prices, and level-1 snapshot-only behavior
+
+## Current Maturity
+
+Current state for Bybit:
+
+- credible early runtime for public market data
+- live bootstrap, reconnect, and resync-aware recovery are implemented
+- structured tracing and metrics instrumentation are present and asserted in tests
+- live integration tests and a bounded soak test exist, but are ignored by default
+- scheduled daily soak automation exists through GitHub Actions
+- raw payload capture and Prometheus wiring are available in the example runner
+- a reusable adapter conformance harness exists and is already applied to Bybit
+- captured JSONL payloads can now be replayed through adapter parsing and the hydrator in tests
+- multiple trimmed real-capture replay excerpts now cover both early bid churn and a longer bid-plus-ask mutation window
+- focused replay fixtures now also cover startup buffer-exhaustion resync and malformed live delta rejection using captured Bybit payloads
+- reconnect/reset replay coverage now proves a fresh Bybit snapshot replaces stale pre-disconnect state before later deltas are applied
+- an exact live forced-reconnect capture is now checked in and replayed, so recovery testing is no longer limited to composed reconnect scenarios
+- an exact live forced-resync capture is now checked in and replayed as well, so both recovery modes are covered by observed traces
+- control-frame handling now classifies Bybit rate-limit, service-restart, and session-saturation failures explicitly instead of treating them as generic transport strings
+- malformed hybrid control/data frames are now rejected before they can be mistaken for market-data payloads
+- a first local sidecar product surface now exists through `ccxt-flux-sidecar` with a versioned `v1alpha1` stream registry API and compatibility aliases for the original single-stream Bybit routes
+- current Bybit hardening follows the documented V5 public order book rules; the current public stream docs do not expose a checksum field
+
+This is still not a general production-grade CCXT companion yet. The remaining gaps are deeper Bybit exchange semantics beyond the current order-book and control-frame rules, longer-run failure-injection coverage, dashboards and alerts, and a stable consumer API.
+
+## Example
+
+Compile and run the current Bybit public order book example with reconnect backoff and automatic resync bootstrap:
+
+```bash
+RUST_LOG=info cargo run -p ccxt-flux-adapters --example bybit_public_orderbook -- \
+  --symbol BTCUSDT \
+  --category spot \
+  --depth 50 \
+  --reconnect-delay-ms 500 \
+  --reconnect-max-delay-ms 2000
+```
+
+Notes:
+
+- the example emits structured logs through `tracing-subscriber`
+- pass `--json-logs` for JSON output
+- pass `--prometheus-listen 127.0.0.1:9000` to expose Prometheus metrics from the example
+- pass `--capture-file ./captures/bybit-orderbook.jsonl` to append raw websocket and snapshot payloads for replay/debugging
+- the built-in runtime clients install a Rustls provider automatically; no extra TLS bootstrap is required in the embedding binary
+
+## Sidecar
+
+Run the sidecar:
+
+```bash
+RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
+  --listen 127.0.0.1:9001 \
+  --stream bybit:spot:BTCUSDT:orderbook:50
+```
+
+Current endpoints:
+
+- `GET /health`
+- `GET /v1alpha1/streams`
+- `GET /v1alpha1/streams/{stream_id}/health`
+- `GET /v1alpha1/streams/{stream_id}/current`
+- `GET /v1alpha1/streams/{stream_id}/sse`
+
+Compatibility aliases still exist for the primary configured Bybit order book stream:
+
+- `GET /v1/bybit/orderbook/current`
+- `GET /v1/bybit/orderbook/sse`
+
+## Testing
+
+Fast local test suite:
+
+```bash
+cargo test --workspace
+```
+
+Coverage baseline:
+
+```bash
+cargo llvm-cov --workspace --summary-only
+```
+
+Current workspace baseline from March 22, 2026, excluding ignored live tests:
+
+- `55` local tests passing
+- `3` ignored live tests available
+- `85.79%` line coverage
+- `84.72%` region coverage
+
+Live Bybit integration tests:
+
+```bash
+cargo test -p ccxt-flux-adapters --test bybit_live -- --ignored --nocapture
+```
+
+Short live soak run:
+
+```bash
+CCXT_FLUX_BYBIT_SOAK_SECS=5 cargo test -p ccxt-flux-adapters --test bybit_live \
+  bybit_live_soak_maintains_live_book_for_window -- --ignored --nocapture
+```
+
+Prometheus-enabled example:
+
+```bash
+RUST_LOG=info cargo run -p ccxt-flux-adapters --example bybit_public_orderbook -- \
+  --symbol BTCUSDT \
+  --category spot \
+  --prometheus-listen 127.0.0.1:9000
+```
+
+Combined Prometheus plus payload-capture example:
+
+```bash
+RUST_LOG=info cargo run -p ccxt-flux-adapters --example bybit_public_orderbook -- \
+  --symbol BTCUSDT \
+  --category spot \
+  --prometheus-listen 127.0.0.1:9000 \
+  --capture-file ./captures/bybit-orderbook.jsonl
+```
+
+## Proposed Architecture
+
+High-level components:
+
+1. Exchange transport layer
+2. Exchange-specific parsers and mappers
+3. Normalization layer
+4. State engine for hydration and reconciliation
+5. Public API emitting normalized market data
+6. Testing and replay harness
+
+Architecture notes:
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- [docs/OPERATIONS.md](docs/OPERATIONS.md)
+- [docs/PRODUCT_SURFACE.md](docs/PRODUCT_SURFACE.md)
+- [docs/TESTING.md](docs/TESTING.md)
+- [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md)
+- [clients/python](clients/python)
+- [clients/typescript](clients/typescript)
+
+Project policies:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [SECURITY.md](SECURITY.md)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [CHANGELOG.md](CHANGELOG.md)
+
+## Roadmap
+
+### Phase 1
+
+- define core domain models
+- define standardized exchange contracts for transport, capabilities, snapshots, and hydration
+- implement one exchange transport, starting with Bybit
+- normalize trades, tickers, and raw order book deltas
+
+### Phase 2
+
+- implement snapshot plus diff hydration
+- add sequence handling and stale state detection
+- build replay-driven correctness tests
+
+### Phase 3
+
+- add recovery logic and observability
+- benchmark latency and allocation behavior
+- expand to additional exchanges selectively
+
+### Phase 4
+
+- evaluate Python and Node integration
+- document migration path for CCXT and CCXT Pro users
+
+## Status
+
+Early project bootstrap with a real Bybit runtime path. Interfaces and architecture are still expected to change while the engine is hardened.
+
+## Contributing
+
+This repository is in early design and implementation mode. Public contribution guidelines can be added once the initial architecture is stable.
