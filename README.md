@@ -70,9 +70,9 @@ See [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md).
 Current distribution status:
 
 - GitHub repo and prereleases: yes
-- npm package: metadata prepared, not published yet
-- PyPI package: metadata prepared, not published yet
-- crates.io crates: not published yet
+- npm package: scope claimed, publish blocked by invalid npm token
+- PyPI package: publish blocked by token or permission mismatch
+- crates.io crates: published at `0.1.0-alpha.2`
 
 ## Project Direction
 
