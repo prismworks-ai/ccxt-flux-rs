@@ -13,6 +13,7 @@ keywords = ["ccxt", "crypto", "market-data", "orderbook", "websocket"]
 categories = ["finance", "asynchronous"]
 
 [dependencies]
+async-stream.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 metrics.workspace = true

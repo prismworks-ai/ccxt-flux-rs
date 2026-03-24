@@ -10,6 +10,19 @@ Published on npm:
 npm install @ccxt-flux/sidecar-client@alpha
 ```
 
+Run the published sidecar binary locally:
+
+```bash
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+ccxt-flux-sidecar \
+  --listen 127.0.0.1:9001 \
+  --stream bybit:spot:BTCUSDT:orderbook:50
+```
+
+Checked-in package-oriented example:
+
+- [examples/typescript/bybit_sidecar_client.ts](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/typescript/bybit_sidecar_client.ts)
+
 Example:
 
 ```ts

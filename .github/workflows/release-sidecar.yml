@@ -1,0 +1,134 @@
+name: Release Sidecar
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version label for artifact names when running manually
+        required: false
+        default: dev
+
+permissions:
+  contents: write
+
+jobs:
+  build-binaries:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive_ext: tar.gz
+            binary_name: ccxt-flux-sidecar
+          - os: macos-13
+            target: x86_64-apple-darwin
+            archive_ext: tar.gz
+            binary_name: ccxt-flux-sidecar
+          - os: macos-14
+            target: aarch64-apple-darwin
+            archive_ext: tar.gz
+            binary_name: ccxt-flux-sidecar
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive_ext: zip
+            binary_name: ccxt-flux-sidecar.exe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Resolve version label
+        id: version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            VALUE="$RELEASE_TAG"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            VALUE="$INPUT_VERSION"
+          else
+            VALUE="dev-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "value=$VALUE" >> "$GITHUB_OUTPUT"
+
+      - name: Build sidecar binary
+        run: cargo build --release --locked -p ccxt-flux-sidecar --target ${{ matrix.target }}
+
+      - name: Package Unix archive
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          TARGET: ${{ matrix.target }}
+          BINARY_NAME: ${{ matrix.binary_name }}
+        run: |
+          ARCHIVE="ccxt-flux-sidecar-${VERSION}-${TARGET}.tar.gz"
+          STAGING="release/${TARGET}"
+          mkdir -p "$STAGING"
+          cp "target/${TARGET}/release/${BINARY_NAME}" "$STAGING/ccxt-flux-sidecar"
+          cp README.md LICENSE NOTICE "$STAGING/"
+          tar -czf "$ARCHIVE" -C "$STAGING" .
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          TARGET: ${{ matrix.target }}
+          BINARY_NAME: ${{ matrix.binary_name }}
+        run: |
+          $archive = "ccxt-flux-sidecar-$env:VERSION-$env:TARGET.zip"
+          $staging = "release/$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item "target/$env:TARGET/release/$env:BINARY_NAME" "$staging/ccxt-flux-sidecar.exe"
+          Copy-Item README.md, LICENSE, NOTICE $staging
+          Compress-Archive -Path "$staging/*" -DestinationPath $archive -Force
+          "ARCHIVE=$archive" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Upload packaged artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.ARCHIVE }}
+
+  publish-release-assets:
+    name: Publish release assets
+    if: github.event_name == 'release'
+    needs: build-binaries
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Flatten artifacts and generate checksums
+        shell: bash
+        run: |
+          find dist -mindepth 2 -type f -exec mv {} dist/ \;
+          find dist -mindepth 1 -type d -empty -delete
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

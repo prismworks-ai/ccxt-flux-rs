@@ -48,10 +48,16 @@ This is a better first integration surface than embedded bindings because it wor
 
 ## Quickstart
 
+Install the published sidecar binary:
+
+```bash
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+```
+
 Start the Bybit sidecar:
 
 ```bash
-RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
+RUST_LOG=info ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
   --stream bybit:spot:BTCUSDT:orderbook:50
 ```
@@ -70,20 +76,56 @@ Bybit integration examples:
 - TypeScript + Bybit native SDK
 
 See [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md).
+Copyable example assets live in [examples/sidecar/bybit-spot.yaml](examples/sidecar/bybit-spot.yaml), [examples/python/bybit_sidecar_client.py](examples/python/bybit_sidecar_client.py), and [examples/typescript/bybit_sidecar_client.ts](examples/typescript/bybit_sidecar_client.ts).
+
+Embedded Rust quickstart:
+
+```bash
+cargo add ccxt-flux-adapters@0.1.0-alpha.2
+cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add futures-util
+cargo add tokio --features macros,rt-multi-thread
+```
+
+```rust
+use ccxt_flux_adapters::{BybitAdapter, BybitMarketCategory};
+use ccxt_flux_core::prelude::*;
+use futures_util::StreamExt;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut stream = BybitAdapter::new(BybitMarketCategory::Spot, false)
+        .subscribe_order_book("BTCUSDT", 50);
+
+    while let Some(update) = stream.next().await {
+        let update = update?;
+        let mid = update.book.mid_price_f64();
+        println!(
+            "event={:?} seq={:?} mid={mid:?}",
+            update.event,
+            update.book.sequence
+        );
+    }
+
+    Ok(())
+}
+```
 
 Current distribution status:
 
-- GitHub repo and prereleases: yes
+- GitHub repo and prereleases: yes, with prebuilt `ccxt-flux-sidecar` archives attached on tagged releases
 - npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.2`
 - PyPI package: published as `ccxt-flux-sidecar==0.1.0a2`
 - crates.io crates: published at `0.1.0-alpha.2`
 
-Install:
+Install by surface:
 
 ```bash
 pip install ccxt-flux-sidecar==0.1.0a2
 npm install @ccxt-flux/sidecar-client@alpha
 cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.2
+cargo add ccxt-flux-core@0.1.0-alpha.2
 ```
 
 ## Project Direction
@@ -145,13 +187,17 @@ Current implemented pieces:
 
 - standardized adapter contracts for capabilities, transport, snapshots, and hydration policy
 - async runtime foundation for connect, subscribe, snapshot bootstrap, and event intake
+- managed embedded order book streams with automatic bootstrap, reconnect, and resync handling
 - concrete Tokio WebSocket and reqwest-based snapshot client implementations
+- batteries-included Bybit engine construction plus a concrete `BybitEngine` alias
 - automatic Rustls provider bootstrap inside the built-in runtime clients
 - structured tracing around connect, snapshot, hydration, and recovery paths
 - runtime metrics instrumentation for connect attempts, snapshot latency, hydration outcomes, and engine health
 - Prometheus exporter wiring in the Bybit example
 - raw websocket and snapshot payload capture as JSONL for replay/debugging
-- first sidecar service foundation with a versioned API, stream registry, and thin Python/TypeScript client scaffolds
+- a `ccxt_flux_core::prelude` plus order book numeric helpers for analytics-heavy consumers
+- first sidecar service foundation with a versioned API, stream registry, and thin published Python/TypeScript clients
+- sidecar YAML configuration plus optional Redis Stream and Unix socket outputs
 - typed subscription model for market data channels
 - Bybit V5 public parser for trades, tickers, and order book messages
 - generic order book hydrator with buffering, sequence tracking, and resync signaling
@@ -184,7 +230,7 @@ Current state for Bybit:
 - a first local sidecar product surface now exists through `ccxt-flux-sidecar` with a versioned `v1alpha1` stream registry API and compatibility aliases for the original single-stream Bybit routes
 - current Bybit hardening follows the documented V5 public order book rules; the current public stream docs do not expose a checksum field
 
-This is still not a general production-grade CCXT companion yet. The remaining gaps are deeper Bybit exchange semantics beyond the current order-book and control-frame rules, longer-run failure-injection coverage, dashboards and alerts, and a stable consumer API.
+This is still not a general production-grade CCXT companion yet. The remaining gaps are deeper Bybit exchange semantics beyond the current order-book and control-frame rules, longer-run failure-injection coverage, dashboards and alerts, and broader multi-exchange consumer stabilization.
 
 ## Example
 
@@ -209,7 +255,35 @@ Notes:
 
 ## Sidecar
 
-Run the sidecar:
+Installed binary:
+
+```bash
+RUST_LOG=info ccxt-flux-sidecar \
+  --listen 127.0.0.1:9001 \
+  --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --output redis://127.0.0.1:6379/0?stream=ccxt-flux-books \
+  --output unix:///tmp/ccxt-flux.sock
+```
+
+Or load the runtime from YAML:
+
+```yaml
+listen: 127.0.0.1:9001
+json_logs: true
+reconnect_delay_ms: 500
+reconnect_max_delay_ms: 2000
+streams:
+  - bybit:spot:BTCUSDT:orderbook:50
+outputs:
+  - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
+  - unix:///tmp/ccxt-flux.sock
+```
+
+```bash
+RUST_LOG=info ccxt-flux-sidecar --config ./sidecar.yaml
+```
+
+From a repo checkout:
 
 ```bash
 RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \

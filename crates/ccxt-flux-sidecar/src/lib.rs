@@ -1,11 +1,13 @@
 pub mod api;
 pub mod bybit;
 pub mod cli;
+pub mod output;
 pub mod registry;
 pub mod server;
 
 use crate::{
-    cli::{Cli, ExchangeKind, StreamConfig},
+    cli::{Cli, ExchangeKind, ResolvedConfig, StreamConfig},
+    output::{OutputSink, build_output_sinks},
     registry::{SidecarRegistry, StreamState},
 };
 use ccxt_flux_core::{AdapterError, JsonlPayloadCapture, ReconnectPolicy};
@@ -18,10 +20,11 @@ use tracing_subscriber::{EnvFilter, fmt};
 
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    init_tracing(cli.json_logs)?;
-    init_metrics(cli.prometheus_listen)?;
+    let config = cli.resolve()?;
+    init_tracing(config.json_logs)?;
+    init_metrics(config.prometheus_listen)?;
 
-    let setup = build_runtime_setup(&cli)?;
+    let setup = build_runtime_setup(&config)?;
     let registry = Arc::clone(&setup.registry);
     let _handles = spawn_stream_tasks(
         setup.stream_configs,
@@ -32,7 +35,7 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let app = server::build_router(registry);
-    let listener = TcpListener::bind(cli.listen).await?;
+    let listener = TcpListener::bind(config.listen).await?;
     info!(listen = %listener.local_addr()?, "ccxt-flux sidecar listening");
     axum::serve(listener, app).await?;
     Ok(())
@@ -46,31 +49,42 @@ struct RuntimeSetup {
     reconnect_policy: ReconnectPolicy,
 }
 
-fn build_runtime_setup(cli: &Cli) -> Result<RuntimeSetup, AdapterError> {
-    let stream_configs = cli
-        .stream_configs()
+fn build_runtime_setup(config: &ResolvedConfig) -> Result<RuntimeSetup, AdapterError> {
+    let stream_configs = config.stream_configs.clone();
+    let outputs = build_output_sinks(&config.outputs)
         .map_err(|error| AdapterError::InvalidConfiguration(error.to_string()))?;
-    let states = build_stream_states(&stream_configs);
+    let states = build_stream_states(&stream_configs, outputs);
     let registry = Arc::new(SidecarRegistry::new(states.clone()));
 
     Ok(RuntimeSetup {
         stream_configs,
         states,
         registry,
-        shared_capture: build_shared_capture(cli)?,
-        reconnect_policy: reconnect_policy_from_cli(cli),
+        shared_capture: build_shared_capture(config)?,
+        reconnect_policy: reconnect_policy_from_config(config),
     })
 }
 
-fn build_stream_states(stream_configs: &[StreamConfig]) -> Vec<Arc<StreamState>> {
+fn build_stream_states(
+    stream_configs: &[StreamConfig],
+    outputs: Vec<Arc<OutputSink>>,
+) -> Vec<Arc<StreamState>> {
     stream_configs
         .iter()
-        .map(|config| Arc::new(StreamState::new(config.descriptor())))
+        .map(|config| {
+            Arc::new(StreamState::with_outputs(
+                config.descriptor(),
+                outputs.clone(),
+            ))
+        })
         .collect()
 }
 
-fn build_shared_capture(cli: &Cli) -> Result<Option<Arc<JsonlPayloadCapture>>, AdapterError> {
-    cli.capture_file
+fn build_shared_capture(
+    config: &ResolvedConfig,
+) -> Result<Option<Arc<JsonlPayloadCapture>>, AdapterError> {
+    config
+        .capture_file
         .as_ref()
         .map(JsonlPayloadCapture::create)
         .transpose()
@@ -78,10 +92,10 @@ fn build_shared_capture(cli: &Cli) -> Result<Option<Arc<JsonlPayloadCapture>>, A
         .map(|capture| capture.map(Arc::new))
 }
 
-fn reconnect_policy_from_cli(cli: &Cli) -> ReconnectPolicy {
+fn reconnect_policy_from_config(config: &ResolvedConfig) -> ReconnectPolicy {
     ReconnectPolicy {
-        initial_delay: Duration::from_millis(cli.reconnect_delay_ms),
-        max_delay: Duration::from_millis(cli.reconnect_max_delay_ms),
+        initial_delay: Duration::from_millis(config.reconnect_delay_ms),
+        max_delay: Duration::from_millis(config.reconnect_max_delay_ms),
         multiplier: 2,
     }
 }
@@ -162,9 +176,13 @@ fn init_metrics(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_runtime_setup, build_stream_states, reconnect_policy_from_cli, spawn_stream_tasks,
+        build_runtime_setup, build_stream_states, reconnect_policy_from_config, spawn_stream_tasks,
     };
-    use crate::{cli::Cli, registry::SidecarRegistry};
+    use crate::{
+        cli::{Cli, ResolvedConfig},
+        output::OutputConfig,
+        registry::SidecarRegistry,
+    };
     use clap::Parser;
     use std::{
         path::PathBuf,
@@ -190,7 +208,8 @@ mod tests {
             "2500",
         ]);
 
-        let setup = build_runtime_setup(&cli).expect("runtime setup");
+        let setup =
+            build_runtime_setup(&cli.resolve().expect("resolved config")).expect("runtime setup");
         assert_eq!(setup.stream_configs.len(), 2);
         assert_eq!(setup.states.len(), 2);
         assert!(setup.shared_capture.is_some());
@@ -225,7 +244,7 @@ mod tests {
             "9000",
         ]);
 
-        let policy = reconnect_policy_from_cli(&cli);
+        let policy = reconnect_policy_from_config(&cli.resolve().expect("resolved config"));
         assert_eq!(policy.initial_delay, Duration::from_millis(750));
         assert_eq!(policy.max_delay, Duration::from_millis(9000));
         assert_eq!(policy.multiplier, 2);
@@ -240,8 +259,9 @@ mod tests {
             "--stream",
             "bybit:linear:ETHUSDT:orderbook:200",
         ]);
-        let configs = cli.stream_configs().expect("stream configs");
-        let states = build_stream_states(&configs);
+        let resolved = cli.resolve().expect("resolved config");
+        let configs = resolved.stream_configs.clone();
+        let states = build_stream_states(&configs, Vec::new());
         let registry = Arc::new(SidecarRegistry::new(states.clone()));
         assert_eq!(registry.list_descriptors().len(), 2);
 
@@ -250,7 +270,7 @@ mod tests {
             configs,
             states,
             None,
-            reconnect_policy_from_cli(&cli),
+            reconnect_policy_from_config(&resolved),
             move |config, state, capture, reconnect_policy| {
                 let tx = tx.clone();
                 async move {
@@ -294,5 +314,35 @@ mod tests {
             "ccxt-flux-sidecar-test-{}-{timestamp}.jsonl",
             std::process::id()
         ))
+    }
+
+    #[tokio::test]
+    async fn runtime_setup_builds_output_sinks_from_resolved_config() {
+        let path = std::env::temp_dir().join("ccxt-flux-sidecar-runtime-test.sock");
+        let config = ResolvedConfig {
+            listen: "127.0.0.1:9001".parse().unwrap(),
+            stream_configs: vec![
+                Cli::parse_from([
+                    "ccxt-flux-sidecar",
+                    "--stream",
+                    "bybit:spot:BTCUSDT:orderbook:50",
+                ])
+                .stream_configs()
+                .expect("stream configs")
+                .remove(0),
+            ],
+            outputs: vec![OutputConfig::Unix { path: path.clone() }],
+            json_logs: false,
+            prometheus_listen: None,
+            capture_file: None,
+            reconnect_delay_ms: 100,
+            reconnect_max_delay_ms: 200,
+        };
+
+        let setup = build_runtime_setup(&config).expect("runtime setup");
+        assert_eq!(setup.states.len(), 1);
+        assert_eq!(setup.stream_configs.len(), 1);
+
+        let _ = std::fs::remove_file(path);
     }
 }

@@ -30,19 +30,61 @@ Current scope:
 - stream discovery
 - per-stream point-in-time current book access
 - per-stream SSE updates
+- optional Redis Stream fanout
+- optional Unix socket JSONL fanout
 
 This is still intentionally narrow. The registry/API shape is meant to scale before the exchange count scales.
 
 ## Sidecar Contract
 
+Install the published sidecar binary:
+
+```bash
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+```
+
 Process startup:
 
 ```bash
-cargo run -p ccxt-flux-sidecar -- \
+ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
   --stream bybit:spot:BTCUSDT:orderbook:50 \
-  --stream bybit:linear:ETHUSDT:orderbook:200
+  --stream bybit:linear:ETHUSDT:orderbook:200 \
+  --output redis://127.0.0.1:6379/0?stream=ccxt-flux-books \
+  --output unix:///tmp/ccxt-flux.sock
 ```
+
+YAML startup:
+
+```yaml
+listen: 127.0.0.1:9001
+json_logs: true
+prometheus_listen: 127.0.0.1:9000
+reconnect_delay_ms: 500
+reconnect_max_delay_ms: 2000
+streams:
+  - bybit:spot:BTCUSDT:orderbook:50
+  - bybit:linear:ETHUSDT:orderbook:200
+outputs:
+  - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
+  - unix:///tmp/ccxt-flux.sock
+```
+
+```bash
+ccxt-flux-sidecar --config ./sidecar.yaml
+```
+
+From a repo checkout:
+
+```bash
+cargo run -p ccxt-flux-sidecar -- --config ./sidecar.yaml
+```
+
+Checked-in package-oriented examples:
+
+- [examples/sidecar/bybit-spot.yaml](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/sidecar/bybit-spot.yaml)
+- [examples/python/bybit_sidecar_client.py](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/python/bybit_sidecar_client.py)
+- [examples/typescript/bybit_sidecar_client.ts](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/typescript/bybit_sidecar_client.ts)
 
 Routes:
 
@@ -51,6 +93,11 @@ Routes:
 - `GET /v1alpha1/streams/{stream_id}/health`
 - `GET /v1alpha1/streams/{stream_id}/current`
 - `GET /v1alpha1/streams/{stream_id}/sse`
+
+Optional sidecar fanout sinks:
+
+- `redis://<host>:<port>/<db>?stream=<stream-name>` publishes one `XADD` entry per envelope with `stream_id`, `event`, and `payload` fields
+- `unix:///path/to/socket` publishes one JSON object per line to each connected Unix socket client
 
 Compatibility aliases still exist for the primary configured Bybit order book stream:
 
@@ -154,30 +201,26 @@ Event shape:
 Use `ccxt` for orders and REST.
 Use `ccxt-flux-sidecar` for market data.
 
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2 ccxt
+```
+
 ```python
 import asyncio
-import httpx
-import json
-import aiohttp
 import ccxt.async_support as ccxt
+from ccxt_flux_sidecar import SidecarClient
 
 async def main():
     exchange = ccxt.bybit()
+    client = SidecarClient("http://127.0.0.1:9001")
+    stream_id = (await client.list_streams()).streams[0].id
 
-    async with httpx.AsyncClient() as client:
-        streams = (await client.get("http://127.0.0.1:9001/v1alpha1/streams")).json()
-        stream_id = streams["streams"][0]["id"]
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(f"http://127.0.0.1:9001/v1alpha1/streams/{stream_id}/sse") as resp:
-            async for line in resp.content:
-                if not line.startswith(b"data: "):
-                    continue
-                event = json.loads(line[6:])
-                book = event["book"]
-                # strategy logic here
-                # keep ccxt for execution
-                # await exchange.create_order(...)
+    async for event in client.stream_orderbooks(stream_id):
+        book = event.book
+        # strategy logic here
+        # keep ccxt for execution
+        # await exchange.create_order(...)
+        print(book.symbol, book.sequence)
 
 asyncio.run(main())
 ```
@@ -196,20 +239,25 @@ The migration is smaller:
 
 ### TypeScript + CCXT
 
+```bash
+npm install @ccxt-flux/sidecar-client@alpha ccxt
+```
+
 ```ts
-import EventSource from "eventsource";
 import ccxt from "ccxt";
+import { SidecarClient } from "@ccxt-flux/sidecar-client";
 
 const exchange = new ccxt.bybit();
-const streams = await fetch("http://127.0.0.1:9001/v1alpha1/streams").then((resp) => resp.json());
-const streamId = streams.streams[0].id;
-const stream = new EventSource(`http://127.0.0.1:9001/v1alpha1/streams/${streamId}/sse`);
-
-stream.addEventListener("update", async (msg: MessageEvent) => {
-  const event = JSON.parse(msg.data);
+const client = new SidecarClient("http://127.0.0.1:9001");
+const streamId = (await client.listStreams()).streams[0].id;
+const stream = client.streamOrderbooks(streamId, async (event) => {
+  if (event.event === "warning") {
+    return;
+  }
   const book = event.book;
   // strategy logic here
   // keep ccxt for execution
+  console.log(book.symbol, book.sequence);
 });
 ```
 
@@ -229,17 +277,52 @@ This is the right first surface because it:
 
 ## Later Product Surfaces
 
-Current client scaffolds now exist in:
+Current thin published clients now exist in:
 
 - [clients/python](/Users/rishirandhawa/projects/ccxt-flux-rs/clients/python)
 - [clients/typescript](/Users/rishirandhawa/projects/ccxt-flux-rs/clients/typescript)
 
 After the sidecar contract is stable, add:
 
-1. stronger typed models and packaging around the current Python client scaffold
-2. stronger typed models and packaging around the current TypeScript client scaffold
+1. richer typed models and helper ergonomics around the current Python package
+2. richer typed models and helper ergonomics around the current TypeScript package
 3. only then embedded bindings:
    - PyO3 for Python
    - `napi-rs` for Node.js
 
 The sidecar contract should stay valid even after bindings exist.
+
+## Embedded Rust Surface
+
+For Rust-first consumers, the new ergonomic path is now:
+
+```bash
+cargo add ccxt-flux-adapters@0.1.0-alpha.2
+cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add futures-util
+cargo add tokio --features macros,rt-multi-thread
+```
+
+```rust
+use ccxt_flux_adapters::{BybitAdapter, BybitEngine, BybitMarketCategory};
+use ccxt_flux_core::prelude::*;
+use futures_util::StreamExt;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let engine: BybitEngine = BybitAdapter::new(BybitMarketCategory::Spot, false).into_engine();
+    let mut stream = engine.managed_order_book_stream(
+        BybitAdapter::new(BybitMarketCategory::Spot, false)
+            .order_book_subscription("BTCUSDT", 50),
+        ccxt_flux_adapters::default_order_book_hydrator,
+        ReconnectPolicy::default(),
+    );
+
+    while let Some(update) = stream.next().await {
+        let update = update?;
+        let _mid = update.book.mid_price_f64();
+    }
+
+    Ok(())
+}
+```

@@ -47,6 +47,7 @@ npx -y -p typescript@5.8.2 tsc -p clients/typescript/tsconfig.json --noEmit
    - what this solves
    - what is supported
    - what is not supported yet
+6. Confirm `.github/workflows/release-sidecar.yml` attached the platform archives and `SHA256SUMS.txt` to the GitHub release.
 
 ## Registry Publishing Checklist
 
@@ -62,3 +63,16 @@ Before crates.io publication:
 - define the supported Rust API surface
 - decide which crates are public and versioned
 - document feature flags and compatibility expectations
+
+## Binary Packaging
+
+Tagged GitHub releases now build precompiled `ccxt-flux-sidecar` archives for:
+
+- Linux `x86_64-unknown-linux-gnu`
+- macOS `x86_64-apple-darwin`
+- macOS `aarch64-apple-darwin`
+- Windows `x86_64-pc-windows-msvc`
+
+The workflow is `.github/workflows/release-sidecar.yml`.
+
+Manual dry runs are also supported through `workflow_dispatch`; that path produces workflow artifacts without publishing a GitHub release.
