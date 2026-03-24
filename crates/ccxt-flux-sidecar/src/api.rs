@@ -28,6 +28,7 @@ pub struct OrderBookEnvelope {
     pub decision: HydrationDecision,
     pub sync: BookSyncState,
     pub engine: EngineHealth,
+    #[serde(flatten)]
     pub book: OrderBook,
 }
 
@@ -39,6 +40,7 @@ pub struct TradeEnvelope {
     pub emitted_at_ms: u64,
     pub stream: StreamDescriptor,
     pub engine: EngineHealth,
+    #[serde(flatten)]
     pub trade: Trade,
 }
 
@@ -50,6 +52,7 @@ pub struct TickerEnvelope {
     pub emitted_at_ms: u64,
     pub stream: StreamDescriptor,
     pub engine: EngineHealth,
+    #[serde(flatten)]
     pub ticker: Ticker,
 }
 
@@ -61,6 +64,7 @@ pub struct KlineEnvelope {
     pub emitted_at_ms: u64,
     pub stream: StreamDescriptor,
     pub engine: EngineHealth,
+    #[serde(flatten)]
     pub kline: Kline,
 }
 
@@ -72,6 +76,7 @@ pub struct LiquidationEnvelope {
     pub emitted_at_ms: u64,
     pub stream: StreamDescriptor,
     pub engine: EngineHealth,
+    #[serde(flatten)]
     pub liquidation: Liquidation,
 }
 
@@ -83,6 +88,22 @@ pub enum StreamEnvelope {
     Ticker(TickerEnvelope),
     Kline(KlineEnvelope),
     Liquidation(LiquidationEnvelope),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HeartbeatEvent {
+    pub schema_version: &'static str,
+    pub event: &'static str,
+    pub emitted_at_ms: u64,
+    pub stream: StreamDescriptor,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WarningEvent {
+    pub schema_version: &'static str,
+    pub event: &'static str,
+    pub skipped: u64,
+    pub message: &'static str,
 }
 
 impl StreamEnvelope {

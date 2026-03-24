@@ -31,6 +31,7 @@ Category matters:
 Checked-in package-oriented example:
 
 - [examples/typescript/bybit_sidecar_client.ts](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/typescript/bybit_sidecar_client.ts)
+- the client ignores transport-only `heartbeat` events for you
 
 Example:
 

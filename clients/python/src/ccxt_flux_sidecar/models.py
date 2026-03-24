@@ -247,7 +247,7 @@ def parse_orderbook_envelope(payload: dict[str, Any]) -> OrderBookEnvelope:
         decision=str(payload["decision"]),
         sync=parse_sync_state(payload["sync"]),
         engine=parse_engine_health(payload["engine"]),
-        book=parse_orderbook(payload["book"]),
+        book=parse_orderbook(_payload_section(payload, "book")),
     )
 
 
@@ -259,7 +259,7 @@ def parse_trade_envelope(payload: dict[str, Any]) -> TradeEnvelope:
         emitted_at_ms=int(payload["emitted_at_ms"]),
         stream=parse_stream_descriptor(payload["stream"]),
         engine=parse_engine_health(payload["engine"]),
-        trade=parse_trade(payload["trade"]),
+        trade=parse_trade(_payload_section(payload, "trade")),
     )
 
 
@@ -271,7 +271,7 @@ def parse_ticker_envelope(payload: dict[str, Any]) -> TickerEnvelope:
         emitted_at_ms=int(payload["emitted_at_ms"]),
         stream=parse_stream_descriptor(payload["stream"]),
         engine=parse_engine_health(payload["engine"]),
-        ticker=parse_ticker(payload["ticker"]),
+        ticker=parse_ticker(_payload_section(payload, "ticker")),
     )
 
 
@@ -283,7 +283,7 @@ def parse_kline_envelope(payload: dict[str, Any]) -> KlineEnvelope:
         emitted_at_ms=int(payload["emitted_at_ms"]),
         stream=parse_stream_descriptor(payload["stream"]),
         engine=parse_engine_health(payload["engine"]),
-        kline=parse_kline(payload["kline"]),
+        kline=parse_kline(_payload_section(payload, "kline")),
     )
 
 
@@ -295,20 +295,21 @@ def parse_liquidation_envelope(payload: dict[str, Any]) -> LiquidationEnvelope:
         emitted_at_ms=int(payload["emitted_at_ms"]),
         stream=parse_stream_descriptor(payload["stream"]),
         engine=parse_engine_health(payload["engine"]),
-        liquidation=parse_liquidation(payload["liquidation"]),
+        liquidation=parse_liquidation(_payload_section(payload, "liquidation")),
     )
 
 
 def parse_stream_envelope(payload: dict[str, Any]) -> StreamEnvelope:
-    if "book" in payload:
+    channel = _stream_channel(payload)
+    if channel == "orderbook":
         return parse_orderbook_envelope(payload)
-    if "trade" in payload:
+    if channel == "trade":
         return parse_trade_envelope(payload)
-    if "ticker" in payload:
+    if channel == "ticker":
         return parse_ticker_envelope(payload)
-    if "kline" in payload:
+    if channel == "kline":
         return parse_kline_envelope(payload)
-    if "liquidation" in payload:
+    if channel == "allLiquidation":
         return parse_liquidation_envelope(payload)
     raise ValueError("unsupported stream payload")
 
@@ -447,3 +448,30 @@ def _parse_optional_decimal(value: Any) -> Decimal | None:
     if value is None:
         return None
     return Decimal(str(value))
+
+
+def _payload_section(payload: dict[str, Any], key: str) -> dict[str, Any]:
+    nested = payload.get(key)
+    if isinstance(nested, dict):
+        return nested
+    return payload
+
+
+def _stream_channel(payload: dict[str, Any]) -> str | None:
+    stream = payload.get("stream")
+    if isinstance(stream, dict):
+        channel = stream.get("channel")
+        if channel is not None:
+            return str(channel)
+
+    if "book" in payload or "bids" in payload:
+        return "orderbook"
+    if "trade" in payload or "trade_id" in payload:
+        return "trade"
+    if "ticker" in payload or "bid" in payload or "ask" in payload or "last" in payload:
+        return "ticker"
+    if "kline" in payload or "interval" in payload:
+        return "kline"
+    if "liquidation" in payload or "bankruptcy_price" in payload:
+        return "allLiquidation"
+    return None

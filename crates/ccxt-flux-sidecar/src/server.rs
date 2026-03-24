@@ -1,7 +1,7 @@
 use crate::{
     api::{
-        ErrorResponse, SCHEMA_VERSION, ServiceDescriptorResponse, ServiceHealthResponse,
-        ServiceRoutes, StreamListResponse,
+        ErrorResponse, HeartbeatEvent, SCHEMA_VERSION, ServiceDescriptorResponse,
+        ServiceHealthResponse, ServiceRoutes, StreamListResponse, WarningEvent,
     },
     registry::{SidecarRegistry, StreamState},
 };
@@ -18,6 +18,13 @@ use axum::{
 };
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
+
+#[cfg(test)]
+const SSE_HEARTBEAT_INTERVAL: Duration = Duration::from_millis(50);
+#[cfg(not(test))]
+const SSE_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+
+const SSE_COMMENT_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 
 pub fn build_router(registry: Arc<SidecarRegistry>) -> Router {
     Router::new()
@@ -134,26 +141,58 @@ async fn sse_for_stream(
             yield Ok(Event::default().event("bootstrap").json_data(latest).expect("serialize bootstrap event"));
         }
 
+        let mut heartbeat = tokio::time::interval(SSE_HEARTBEAT_INTERVAL);
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        heartbeat.tick().await;
+
         loop {
-            match rx.recv().await {
-                Ok(event) => {
-                    yield Ok(Event::default().event(event.event_name()).json_data(event).expect("serialize stream event"));
+            tokio::select! {
+                received = rx.recv() => {
+                    match received {
+                        Ok(event) => {
+                            yield Ok(Event::default().event(event.event_name()).json_data(event).expect("serialize stream event"));
+                        }
+                        Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                            yield Ok(
+                                Event::default()
+                                    .event("warning")
+                                    .json_data(WarningEvent {
+                                        schema_version: SCHEMA_VERSION,
+                                        event: "warning",
+                                        skipped: skipped.into(),
+                                        message: "client fell behind the sidecar broadcast buffer",
+                                    })
+                                    .expect("serialize lag warning")
+                            );
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
                 }
-                Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    let warning = serde_json::json!({
-                        "schema_version": SCHEMA_VERSION,
-                        "event": "warning",
-                        "skipped": skipped,
-                        "message": "client fell behind the sidecar broadcast buffer"
-                    });
-                    yield Ok(Event::default().event("warning").json_data(warning).expect("serialize lag warning"));
+                _ = heartbeat.tick() => {
+                    yield Ok(
+                        Event::default()
+                            .event("heartbeat")
+                            .json_data(HeartbeatEvent {
+                                schema_version: SCHEMA_VERSION,
+                                event: "heartbeat",
+                                emitted_at_ms: unix_timestamp_ms(),
+                                stream: stream_state.descriptor().clone(),
+                            })
+                            .expect("serialize heartbeat event")
+                    );
                 }
-                Err(broadcast::error::RecvError::Closed) => break,
             }
         }
     };
 
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(10)))
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(SSE_COMMENT_KEEPALIVE_INTERVAL))
+}
+
+fn unix_timestamp_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 fn not_found_response(error: &'static str, message: String) -> axum::response::Response {
@@ -360,7 +399,7 @@ mod tests {
             current_json["stream"]["id"],
             "bybit-spot-btcusdt-orderbook-50"
         );
-        assert_eq!(current_json["book"]["sequence"], 20);
+        assert_eq!(current_json["sequence"], 20);
 
         let mut sse = client
             .get(format!(
@@ -378,6 +417,15 @@ mod tests {
         let body = String::from_utf8(chunk.to_vec()).expect("utf8 sse chunk");
         assert!(body.contains("event: bootstrap"));
         assert!(body.contains("\"schema_version\":\"v1alpha1\""));
+        assert!(body.contains("\"sequence\":20"));
+
+        let chunk = sse
+            .chunk()
+            .await
+            .expect("sse second chunk")
+            .expect("sse heartbeat payload");
+        let body = String::from_utf8(chunk.to_vec()).expect("utf8 heartbeat chunk");
+        assert!(body.contains("event: heartbeat"));
 
         server.abort();
         let _ = server.await;
@@ -449,7 +497,7 @@ mod tests {
             .expect("trade current body");
         let json: serde_json::Value = serde_json::from_slice(&body).expect("trade current json");
         assert_eq!(json["event"], "trade");
-        assert_eq!(json["trade"]["symbol"], "BTCUSDT");
+        assert_eq!(json["symbol"], "BTCUSDT");
 
         let health = app
             .clone()

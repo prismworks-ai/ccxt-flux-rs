@@ -34,8 +34,9 @@ Current assumptions:
 - local sidecar base URL: `http://127.0.0.1:9001`
 - stream ids come from `GET /v1alpha1/streams`
 - the checked-in package-oriented example is [examples/python/bybit_sidecar_client.py](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/python/bybit_sidecar_client.py)
+- the client ignores transport-only `heartbeat` events for you
 
-Example:
+Multi-stream example:
 
 ```python
 import asyncio
