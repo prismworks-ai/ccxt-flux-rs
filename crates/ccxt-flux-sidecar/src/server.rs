@@ -25,16 +25,8 @@ pub fn build_router(registry: Arc<SidecarRegistry>) -> Router {
         .route("/health", get(service_health))
         .route("/v1alpha1/streams", get(list_streams))
         .route("/v1alpha1/streams/{stream_id}/health", get(stream_health))
-        .route(
-            "/v1alpha1/streams/{stream_id}/current",
-            get(current_orderbook),
-        )
-        .route("/v1alpha1/streams/{stream_id}/sse", get(orderbook_sse))
-        .route(
-            "/v1/bybit/orderbook/current",
-            get(primary_current_orderbook),
-        )
-        .route("/v1/bybit/orderbook/sse", get(primary_orderbook_sse))
+        .route("/v1alpha1/streams/{stream_id}/current", get(current_stream))
+        .route("/v1alpha1/streams/{stream_id}/sse", get(stream_sse))
         .with_state(registry)
 }
 
@@ -90,7 +82,7 @@ async fn stream_health(
     (StatusCode::OK, Json(stream.health_response().await)).into_response()
 }
 
-async fn current_orderbook(
+async fn current_stream(
     Path(stream_id): Path<String>,
     State(registry): State<Arc<SidecarRegistry>>,
 ) -> impl IntoResponse {
@@ -104,15 +96,6 @@ async fn current_orderbook(
     current_for_stream(stream).await
 }
 
-async fn primary_current_orderbook(
-    State(registry): State<Arc<SidecarRegistry>>,
-) -> impl IntoResponse {
-    match registry.primary_stream() {
-        Some(stream) => current_for_stream(stream).await,
-        None => not_found_response("stream_not_found", "no streams configured".to_string()),
-    }
-}
-
 async fn current_for_stream(stream: Arc<StreamState>) -> axum::response::Response {
     match stream.latest().await {
         Some(event) => (StatusCode::OK, Json(event)).into_response(),
@@ -121,14 +104,14 @@ async fn current_for_stream(stream: Arc<StreamState>) -> axum::response::Respons
             Json(ErrorResponse {
                 schema_version: SCHEMA_VERSION,
                 error: "stream_not_ready",
-                message: "order book is not live yet".to_string(),
+                message: "stream data is not live yet".to_string(),
             }),
         )
             .into_response(),
     }
 }
 
-async fn orderbook_sse(
+async fn stream_sse(
     Path(stream_id): Path<String>,
     State(registry): State<Arc<SidecarRegistry>>,
 ) -> impl IntoResponse {
@@ -140,13 +123,6 @@ async fn orderbook_sse(
     };
 
     sse_for_stream(stream).await.into_response()
-}
-
-async fn primary_orderbook_sse(State(registry): State<Arc<SidecarRegistry>>) -> impl IntoResponse {
-    match registry.primary_stream() {
-        Some(stream) => sse_for_stream(stream).await.into_response(),
-        None => not_found_response("stream_not_found", "no streams configured".to_string()),
-    }
 }
 
 async fn sse_for_stream(
@@ -161,7 +137,7 @@ async fn sse_for_stream(
         loop {
             match rx.recv().await {
                 Ok(event) => {
-                    yield Ok(Event::default().event(&event.event).json_data(event).expect("serialize stream event"));
+                    yield Ok(Event::default().event(event.event_name()).json_data(event).expect("serialize stream event"));
                 }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     let warning = serde_json::json!({
@@ -196,7 +172,7 @@ fn not_found_response(error: &'static str, message: String) -> axum::response::R
 mod tests {
     use super::build_router;
     use crate::{
-        api::{OrderBookEnvelope, StreamDescriptor},
+        api::{OrderBookEnvelope, StreamDescriptor, StreamEnvelope, TradeEnvelope},
         registry::{SidecarRegistry, StreamState},
     };
     use axum::{
@@ -205,7 +181,7 @@ mod tests {
     };
     use ccxt_flux_core::{
         BookSyncState, EngineHealth, HydrationDecision, MarketType, OrderBook, OrderBookLevel,
-        SequenceWindow, SyncStatus,
+        SequenceWindow, SyncStatus, Trade,
     };
     use reqwest::Client;
     use rust_decimal::Decimal;
@@ -220,7 +196,7 @@ mod tests {
             exchange: "bybit".to_string(),
             channel: "orderbook".to_string(),
             symbol: "BTCUSDT".to_string(),
-            depth: 50,
+            channel_parameter: Some("50".to_string()),
             category: "spot".to_string(),
             market_type: Some(ccxt_flux_core::MarketType::Spot),
             testnet: false,
@@ -264,7 +240,7 @@ mod tests {
             exchange: "bybit".to_string(),
             channel: "orderbook".to_string(),
             symbol: "BTCUSDT".to_string(),
-            depth: 50,
+            channel_parameter: Some("50".to_string()),
             category: "spot".to_string(),
             market_type: Some(ccxt_flux_core::MarketType::Spot),
             testnet: false,
@@ -288,13 +264,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tcp_health_and_compatibility_routes_serve_live_stream_state() {
+    async fn tcp_health_and_stream_routes_serve_live_stream_state() {
         let state = Arc::new(StreamState::new(StreamDescriptor {
             id: "bybit-spot-btcusdt-orderbook-50".to_string(),
             exchange: "bybit".to_string(),
             channel: "orderbook".to_string(),
             symbol: "BTCUSDT".to_string(),
-            depth: 50,
+            channel_parameter: Some("50".to_string()),
             category: "spot".to_string(),
             market_type: Some(MarketType::Spot),
             testnet: false,
@@ -309,7 +285,7 @@ mod tests {
             })
             .await;
         state
-            .publish(OrderBookEnvelope {
+            .publish(StreamEnvelope::OrderBook(OrderBookEnvelope {
                 schema_version: crate::api::SCHEMA_VERSION,
                 event: "bootstrap".to_string(),
                 recovery_mode: "startup".to_string(),
@@ -346,7 +322,7 @@ mod tests {
                         amount: Decimal::from_str_exact("1.5").unwrap(),
                     }],
                 },
-            })
+            }))
             .await;
 
         let registry = Arc::new(SidecarRegistry::new(vec![Arc::clone(&state)]));
@@ -372,10 +348,12 @@ mod tests {
         );
 
         let current = client
-            .get(format!("http://{addr}/v1/bybit/orderbook/current"))
+            .get(format!(
+                "http://{addr}/v1alpha1/streams/bybit-spot-btcusdt-orderbook-50/current"
+            ))
             .send()
             .await
-            .expect("compat current");
+            .expect("current");
         assert!(current.status().is_success());
         let current_json: serde_json::Value = current.json().await.expect("current json");
         assert_eq!(
@@ -403,5 +381,92 @@ mod tests {
 
         server.abort();
         let _ = server.await;
+    }
+
+    #[tokio::test]
+    async fn generic_routes_serve_trade_streams() {
+        let state = Arc::new(StreamState::new(StreamDescriptor {
+            id: "bybit-linear-btcusdt-trade".to_string(),
+            exchange: "bybit".to_string(),
+            channel: "trade".to_string(),
+            symbol: "BTCUSDT".to_string(),
+            channel_parameter: None,
+            category: "linear".to_string(),
+            market_type: Some(MarketType::PerpetualLinear),
+            testnet: false,
+        }));
+        state
+            .set_health(EngineHealth {
+                phase: ccxt_flux_core::EnginePhase::Live,
+                consecutive_failures: 0,
+                successful_reconnects: 0,
+                resync_count: 0,
+                last_error: None,
+            })
+            .await;
+        state
+            .publish(StreamEnvelope::Trade(TradeEnvelope {
+                schema_version: crate::api::SCHEMA_VERSION,
+                event: "trade".to_string(),
+                recovery_mode: "startup".to_string(),
+                emitted_at_ms: 1,
+                stream: state.descriptor().clone(),
+                engine: EngineHealth {
+                    phase: ccxt_flux_core::EnginePhase::Live,
+                    consecutive_failures: 0,
+                    successful_reconnects: 0,
+                    resync_count: 0,
+                    last_error: None,
+                },
+                trade: Trade {
+                    exchange: "bybit".to_string(),
+                    symbol: "BTCUSDT".to_string(),
+                    trade_id: Some("t-1".to_string()),
+                    timestamp_ms: 1,
+                    side: Some("Buy".to_string()),
+                    price: Decimal::from_str_exact("100.0").unwrap(),
+                    amount: Decimal::from_str_exact("0.5").unwrap(),
+                },
+            }))
+            .await;
+
+        let registry = Arc::new(SidecarRegistry::new(vec![Arc::clone(&state)]));
+        let app = build_router(registry);
+
+        let current = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1alpha1/streams/bybit-linear-btcusdt-trade/current")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("trade current");
+        assert_eq!(current.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(current.into_body(), usize::MAX)
+            .await
+            .expect("trade current body");
+        let json: serde_json::Value = serde_json::from_slice(&body).expect("trade current json");
+        assert_eq!(json["event"], "trade");
+        assert_eq!(json["trade"]["symbol"], "BTCUSDT");
+
+        let health = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1alpha1/streams/bybit-linear-btcusdt-trade/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("trade health");
+        assert_eq!(health.status(), axum::http::StatusCode::OK);
+        let body = to_bytes(health.into_body(), usize::MAX)
+            .await
+            .expect("trade health body");
+        let json: serde_json::Value = serde_json::from_slice(&body).expect("trade health json");
+        assert_eq!(json["ready"], true);
+        assert_eq!(json["latest_sequence"], serde_json::Value::Null);
     }
 }

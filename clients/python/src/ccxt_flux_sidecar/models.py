@@ -23,12 +23,62 @@ class OrderBook:
 
 
 @dataclass(slots=True)
+class Trade:
+    exchange: str
+    symbol: str
+    trade_id: str | None
+    timestamp_ms: int
+    side: str | None
+    price: Decimal
+    amount: Decimal
+
+
+@dataclass(slots=True)
+class Ticker:
+    exchange: str
+    symbol: str
+    timestamp_ms: int
+    bid: Decimal | None
+    ask: Decimal | None
+    last: Decimal | None
+    base_volume: Decimal | None
+    quote_volume: Decimal | None
+
+
+@dataclass(slots=True)
+class Kline:
+    exchange: str
+    symbol: str
+    interval: str
+    start_ms: int
+    end_ms: int
+    timestamp_ms: int
+    open: Decimal
+    close: Decimal
+    high: Decimal
+    low: Decimal
+    volume: Decimal
+    turnover: Decimal
+    confirm: bool
+
+
+@dataclass(slots=True)
+class Liquidation:
+    exchange: str
+    symbol: str
+    timestamp_ms: int
+    side: str
+    size: Decimal
+    bankruptcy_price: Decimal
+
+
+@dataclass(slots=True)
 class StreamDescriptor:
     id: str
     exchange: str
     channel: str
     symbol: str
-    depth: int
+    channel_parameter: str | None
     category: str
     market_type: str | None
     testnet: bool
@@ -67,6 +117,59 @@ class OrderBookEnvelope:
     sync: BookSyncState
     engine: EngineHealth
     book: OrderBook
+
+
+@dataclass(slots=True)
+class TradeEnvelope:
+    schema_version: str
+    event: str
+    recovery_mode: str
+    emitted_at_ms: int
+    stream: StreamDescriptor
+    engine: EngineHealth
+    trade: Trade
+
+
+@dataclass(slots=True)
+class TickerEnvelope:
+    schema_version: str
+    event: str
+    recovery_mode: str
+    emitted_at_ms: int
+    stream: StreamDescriptor
+    engine: EngineHealth
+    ticker: Ticker
+
+
+@dataclass(slots=True)
+class KlineEnvelope:
+    schema_version: str
+    event: str
+    recovery_mode: str
+    emitted_at_ms: int
+    stream: StreamDescriptor
+    engine: EngineHealth
+    kline: Kline
+
+
+@dataclass(slots=True)
+class LiquidationEnvelope:
+    schema_version: str
+    event: str
+    recovery_mode: str
+    emitted_at_ms: int
+    stream: StreamDescriptor
+    engine: EngineHealth
+    liquidation: Liquidation
+
+
+StreamEnvelope = (
+    OrderBookEnvelope
+    | TradeEnvelope
+    | TickerEnvelope
+    | KlineEnvelope
+    | LiquidationEnvelope
+)
 
 
 @dataclass(slots=True)
@@ -148,13 +251,75 @@ def parse_orderbook_envelope(payload: dict[str, Any]) -> OrderBookEnvelope:
     )
 
 
+def parse_trade_envelope(payload: dict[str, Any]) -> TradeEnvelope:
+    return TradeEnvelope(
+        schema_version=str(payload["schema_version"]),
+        event=str(payload["event"]),
+        recovery_mode=str(payload["recovery_mode"]),
+        emitted_at_ms=int(payload["emitted_at_ms"]),
+        stream=parse_stream_descriptor(payload["stream"]),
+        engine=parse_engine_health(payload["engine"]),
+        trade=parse_trade(payload["trade"]),
+    )
+
+
+def parse_ticker_envelope(payload: dict[str, Any]) -> TickerEnvelope:
+    return TickerEnvelope(
+        schema_version=str(payload["schema_version"]),
+        event=str(payload["event"]),
+        recovery_mode=str(payload["recovery_mode"]),
+        emitted_at_ms=int(payload["emitted_at_ms"]),
+        stream=parse_stream_descriptor(payload["stream"]),
+        engine=parse_engine_health(payload["engine"]),
+        ticker=parse_ticker(payload["ticker"]),
+    )
+
+
+def parse_kline_envelope(payload: dict[str, Any]) -> KlineEnvelope:
+    return KlineEnvelope(
+        schema_version=str(payload["schema_version"]),
+        event=str(payload["event"]),
+        recovery_mode=str(payload["recovery_mode"]),
+        emitted_at_ms=int(payload["emitted_at_ms"]),
+        stream=parse_stream_descriptor(payload["stream"]),
+        engine=parse_engine_health(payload["engine"]),
+        kline=parse_kline(payload["kline"]),
+    )
+
+
+def parse_liquidation_envelope(payload: dict[str, Any]) -> LiquidationEnvelope:
+    return LiquidationEnvelope(
+        schema_version=str(payload["schema_version"]),
+        event=str(payload["event"]),
+        recovery_mode=str(payload["recovery_mode"]),
+        emitted_at_ms=int(payload["emitted_at_ms"]),
+        stream=parse_stream_descriptor(payload["stream"]),
+        engine=parse_engine_health(payload["engine"]),
+        liquidation=parse_liquidation(payload["liquidation"]),
+    )
+
+
+def parse_stream_envelope(payload: dict[str, Any]) -> StreamEnvelope:
+    if "book" in payload:
+        return parse_orderbook_envelope(payload)
+    if "trade" in payload:
+        return parse_trade_envelope(payload)
+    if "ticker" in payload:
+        return parse_ticker_envelope(payload)
+    if "kline" in payload:
+        return parse_kline_envelope(payload)
+    if "liquidation" in payload:
+        return parse_liquidation_envelope(payload)
+    raise ValueError("unsupported stream payload")
+
+
 def parse_stream_descriptor(payload: dict[str, Any]) -> StreamDescriptor:
     return StreamDescriptor(
         id=str(payload["id"]),
         exchange=str(payload["exchange"]),
         channel=str(payload["channel"]),
         symbol=str(payload["symbol"]),
-        depth=int(payload["depth"]),
+        channel_parameter=payload.get("channel_parameter"),
         category=str(payload["category"]),
         market_type=payload.get("market_type"),
         testnet=bool(payload["testnet"]),
@@ -194,6 +359,60 @@ def parse_orderbook(payload: dict[str, Any]) -> OrderBook:
     )
 
 
+def parse_trade(payload: dict[str, Any]) -> Trade:
+    return Trade(
+        exchange=str(payload["exchange"]),
+        symbol=str(payload["symbol"]),
+        trade_id=payload.get("trade_id"),
+        timestamp_ms=int(payload["timestamp_ms"]),
+        side=payload.get("side"),
+        price=Decimal(str(payload["price"])),
+        amount=Decimal(str(payload["amount"])),
+    )
+
+
+def parse_ticker(payload: dict[str, Any]) -> Ticker:
+    return Ticker(
+        exchange=str(payload["exchange"]),
+        symbol=str(payload["symbol"]),
+        timestamp_ms=int(payload["timestamp_ms"]),
+        bid=_parse_optional_decimal(payload.get("bid")),
+        ask=_parse_optional_decimal(payload.get("ask")),
+        last=_parse_optional_decimal(payload.get("last")),
+        base_volume=_parse_optional_decimal(payload.get("base_volume")),
+        quote_volume=_parse_optional_decimal(payload.get("quote_volume")),
+    )
+
+
+def parse_kline(payload: dict[str, Any]) -> Kline:
+    return Kline(
+        exchange=str(payload["exchange"]),
+        symbol=str(payload["symbol"]),
+        interval=str(payload["interval"]),
+        start_ms=int(payload["start_ms"]),
+        end_ms=int(payload["end_ms"]),
+        timestamp_ms=int(payload["timestamp_ms"]),
+        open=Decimal(str(payload["open"])),
+        close=Decimal(str(payload["close"])),
+        high=Decimal(str(payload["high"])),
+        low=Decimal(str(payload["low"])),
+        volume=Decimal(str(payload["volume"])),
+        turnover=Decimal(str(payload["turnover"])),
+        confirm=bool(payload["confirm"]),
+    )
+
+
+def parse_liquidation(payload: dict[str, Any]) -> Liquidation:
+    return Liquidation(
+        exchange=str(payload["exchange"]),
+        symbol=str(payload["symbol"]),
+        timestamp_ms=int(payload["timestamp_ms"]),
+        side=str(payload["side"]),
+        size=Decimal(str(payload["size"])),
+        bankruptcy_price=Decimal(str(payload["bankruptcy_price"])),
+    )
+
+
 def parse_orderbook_level(payload: dict[str, Any]) -> OrderBookLevel:
     return OrderBookLevel(
         price=Decimal(str(payload["price"])),
@@ -222,3 +441,9 @@ def _parse_optional_int(value: Any) -> int | None:
     if value is None:
         return None
     return int(value)
+
+
+def _parse_optional_decimal(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    return Decimal(str(value))

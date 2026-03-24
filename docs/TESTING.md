@@ -33,8 +33,7 @@ cargo test -p ccxt-flux-sidecar
 The sidecar test suite now covers:
 
 - route-level HTTP behavior
-- compatibility aliases
-- Bybit stream-runner orchestration with fake websocket and snapshot clients
+- Bybit order book and stateless stream-runner orchestration with fake websocket and snapshot clients
 - CLI-derived runtime setup and task spawning
 
 ## Bybit Live Checks
@@ -68,7 +67,7 @@ For exchange work, replay coverage matters more than adding more happy-path pars
 Python client:
 
 ```bash
-python3 -m compileall clients/python/src
+python3 -m compileall clients/python/src examples/python
 ```
 
 TypeScript client:

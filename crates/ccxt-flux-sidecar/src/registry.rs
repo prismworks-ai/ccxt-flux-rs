@@ -1,17 +1,17 @@
 use crate::{
-    api::{OrderBookEnvelope, StreamDescriptor, StreamHealthResponse, StreamHealthSummary},
+    api::{StreamDescriptor, StreamEnvelope, StreamHealthResponse, StreamHealthSummary},
     output::OutputSink,
 };
-use ccxt_flux_core::{EngineHealth, SyncStatus};
+use ccxt_flux_core::EngineHealth;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{RwLock, broadcast};
 use tracing::warn;
 
 pub struct StreamState {
     descriptor: StreamDescriptor,
-    latest: RwLock<Option<OrderBookEnvelope>>,
+    latest: RwLock<Option<StreamEnvelope>>,
     health: RwLock<EngineHealth>,
-    events: broadcast::Sender<OrderBookEnvelope>,
+    events: broadcast::Sender<StreamEnvelope>,
     outputs: Vec<Arc<OutputSink>>,
 }
 
@@ -38,11 +38,11 @@ impl StreamState {
         &self.descriptor
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<OrderBookEnvelope> {
+    pub fn subscribe(&self) -> broadcast::Receiver<StreamEnvelope> {
         self.events.subscribe()
     }
 
-    pub async fn latest(&self) -> Option<OrderBookEnvelope> {
+    pub async fn latest(&self) -> Option<StreamEnvelope> {
         self.latest.read().await.clone()
     }
 
@@ -50,7 +50,7 @@ impl StreamState {
         *self.health.write().await = health;
     }
 
-    pub async fn publish(&self, envelope: OrderBookEnvelope) {
+    pub async fn publish(&self, envelope: StreamEnvelope) {
         *self.latest.write().await = Some(envelope.clone());
         let _ = self.events.send(envelope.clone());
         for output in &self.outputs {
@@ -69,14 +69,12 @@ impl StreamState {
         let engine = self.health.read().await.clone();
         StreamHealthResponse {
             schema_version: crate::api::SCHEMA_VERSION,
-            ready: latest
-                .as_ref()
-                .is_some_and(|event| event.sync.status == SyncStatus::Live),
+            ready: latest.as_ref().is_some_and(StreamEnvelope::ready),
             stream: self.descriptor.clone(),
             engine,
-            latest_sync: latest.as_ref().map(|event| event.sync.clone()),
-            latest_sequence: latest.as_ref().and_then(|event| event.book.sequence),
-            latest_nonce: latest.as_ref().and_then(|event| event.book.nonce),
+            latest_sync: latest.as_ref().and_then(StreamEnvelope::latest_sync),
+            latest_sequence: latest.as_ref().and_then(StreamEnvelope::latest_sequence),
+            latest_nonce: latest.as_ref().and_then(StreamEnvelope::latest_nonce),
         }
     }
 
@@ -120,13 +118,6 @@ impl SidecarRegistry {
             .collect()
     }
 
-    pub fn primary_stream(&self) -> Option<Arc<StreamState>> {
-        self.order
-            .first()
-            .and_then(|id| self.streams.get(id))
-            .cloned()
-    }
-
     pub fn get(&self, id: &str) -> Option<Arc<StreamState>> {
         self.streams.get(id).cloned()
     }
@@ -149,13 +140,13 @@ mod tests {
     use std::sync::Arc;
 
     #[tokio::test]
-    async fn registry_tracks_primary_and_health_summaries() {
+    async fn registry_tracks_descriptors_and_health_summaries() {
         let btc = Arc::new(StreamState::new(StreamDescriptor {
             id: "bybit-spot-btcusdt-orderbook-50".to_string(),
             exchange: "bybit".to_string(),
             channel: "orderbook".to_string(),
             symbol: "BTCUSDT".to_string(),
-            depth: 50,
+            channel_parameter: Some("50".to_string()),
             category: "spot".to_string(),
             market_type: Some(ccxt_flux_core::MarketType::Spot),
             testnet: false,
@@ -165,17 +156,13 @@ mod tests {
             exchange: "bybit".to_string(),
             channel: "orderbook".to_string(),
             symbol: "ETHUSDT".to_string(),
-            depth: 200,
+            channel_parameter: Some("200".to_string()),
             category: "linear".to_string(),
             market_type: Some(ccxt_flux_core::MarketType::PerpetualLinear),
             testnet: true,
         }));
         let registry = SidecarRegistry::new(vec![Arc::clone(&btc), Arc::clone(&eth)]);
 
-        assert_eq!(
-            registry.primary_stream().expect("primary").descriptor().id,
-            "bybit-spot-btcusdt-orderbook-50"
-        );
         assert_eq!(registry.list_descriptors().len(), 2);
 
         let summaries = registry.health_summaries().await;

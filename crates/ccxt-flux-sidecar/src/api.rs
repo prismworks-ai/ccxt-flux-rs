@@ -1,4 +1,7 @@
-use ccxt_flux_core::{BookSyncState, EngineHealth, HydrationDecision, MarketType, OrderBook};
+use ccxt_flux_core::{
+    BookSyncState, EngineHealth, EnginePhase, HydrationDecision, Kline, Liquidation, MarketType,
+    OrderBook, Ticker, Trade,
+};
 use serde::Serialize;
 
 pub const SCHEMA_VERSION: &str = "v1alpha1";
@@ -9,7 +12,7 @@ pub struct StreamDescriptor {
     pub exchange: String,
     pub channel: String,
     pub symbol: String,
-    pub depth: u16,
+    pub channel_parameter: Option<String>,
     pub category: String,
     pub market_type: Option<MarketType>,
     pub testnet: bool,
@@ -26,6 +29,130 @@ pub struct OrderBookEnvelope {
     pub sync: BookSyncState,
     pub engine: EngineHealth,
     pub book: OrderBook,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TradeEnvelope {
+    pub schema_version: &'static str,
+    pub event: String,
+    pub recovery_mode: String,
+    pub emitted_at_ms: u64,
+    pub stream: StreamDescriptor,
+    pub engine: EngineHealth,
+    pub trade: Trade,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TickerEnvelope {
+    pub schema_version: &'static str,
+    pub event: String,
+    pub recovery_mode: String,
+    pub emitted_at_ms: u64,
+    pub stream: StreamDescriptor,
+    pub engine: EngineHealth,
+    pub ticker: Ticker,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct KlineEnvelope {
+    pub schema_version: &'static str,
+    pub event: String,
+    pub recovery_mode: String,
+    pub emitted_at_ms: u64,
+    pub stream: StreamDescriptor,
+    pub engine: EngineHealth,
+    pub kline: Kline,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LiquidationEnvelope {
+    pub schema_version: &'static str,
+    pub event: String,
+    pub recovery_mode: String,
+    pub emitted_at_ms: u64,
+    pub stream: StreamDescriptor,
+    pub engine: EngineHealth,
+    pub liquidation: Liquidation,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum StreamEnvelope {
+    OrderBook(OrderBookEnvelope),
+    Trade(TradeEnvelope),
+    Ticker(TickerEnvelope),
+    Kline(KlineEnvelope),
+    Liquidation(LiquidationEnvelope),
+}
+
+impl StreamEnvelope {
+    pub fn event_name(&self) -> &str {
+        match self {
+            Self::OrderBook(envelope) => &envelope.event,
+            Self::Trade(envelope) => &envelope.event,
+            Self::Ticker(envelope) => &envelope.event,
+            Self::Kline(envelope) => &envelope.event,
+            Self::Liquidation(envelope) => &envelope.event,
+        }
+    }
+
+    pub fn stream(&self) -> &StreamDescriptor {
+        match self {
+            Self::OrderBook(envelope) => &envelope.stream,
+            Self::Trade(envelope) => &envelope.stream,
+            Self::Ticker(envelope) => &envelope.stream,
+            Self::Kline(envelope) => &envelope.stream,
+            Self::Liquidation(envelope) => &envelope.stream,
+        }
+    }
+
+    pub fn engine(&self) -> &EngineHealth {
+        match self {
+            Self::OrderBook(envelope) => &envelope.engine,
+            Self::Trade(envelope) => &envelope.engine,
+            Self::Ticker(envelope) => &envelope.engine,
+            Self::Kline(envelope) => &envelope.engine,
+            Self::Liquidation(envelope) => &envelope.engine,
+        }
+    }
+
+    pub fn latest_sync(&self) -> Option<BookSyncState> {
+        match self {
+            Self::OrderBook(envelope) => Some(envelope.sync.clone()),
+            Self::Trade(_) | Self::Ticker(_) | Self::Kline(_) | Self::Liquidation(_) => None,
+        }
+    }
+
+    pub fn latest_sequence(&self) -> Option<u64> {
+        match self {
+            Self::OrderBook(envelope) => envelope.book.sequence,
+            Self::Trade(_) | Self::Ticker(_) | Self::Kline(_) | Self::Liquidation(_) => None,
+        }
+    }
+
+    pub fn latest_nonce(&self) -> Option<u64> {
+        match self {
+            Self::OrderBook(envelope) => envelope.book.nonce,
+            Self::Trade(_) | Self::Ticker(_) | Self::Kline(_) | Self::Liquidation(_) => None,
+        }
+    }
+
+    pub fn ready(&self) -> bool {
+        match self {
+            Self::OrderBook(envelope) => envelope.sync.status == ccxt_flux_core::SyncStatus::Live,
+            Self::Trade(envelope) => envelope.engine.phase == EnginePhase::Live,
+            Self::Ticker(envelope) => envelope.engine.phase == EnginePhase::Live,
+            Self::Kline(envelope) => envelope.engine.phase == EnginePhase::Live,
+            Self::Liquidation(envelope) => envelope.engine.phase == EnginePhase::Live,
+        }
+    }
+
+    pub fn as_order_book(&self) -> Option<&OrderBookEnvelope> {
+        match self {
+            Self::OrderBook(envelope) => Some(envelope),
+            Self::Trade(_) | Self::Ticker(_) | Self::Kline(_) | Self::Liquidation(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -51,7 +51,7 @@ This is a better first integration surface than embedded bindings because it wor
 Install the published sidecar binary:
 
 ```bash
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
 ```
 
 Start the Bybit sidecar:
@@ -81,8 +81,8 @@ Copyable example assets live in [examples/sidecar/bybit-spot.yaml](examples/side
 Embedded Rust quickstart:
 
 ```bash
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 cargo add futures-util
 cargo add tokio --features macros,rt-multi-thread
 ```
@@ -114,18 +114,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 Current distribution status:
 
 - GitHub repo and prereleases: yes, with prebuilt `ccxt-flux-sidecar` archives attached on tagged releases
-- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.2`
-- PyPI package: published as `ccxt-flux-sidecar==0.1.0a2`
-- crates.io crates: published at `0.1.0-alpha.2`
+- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.3`
+- PyPI package: published as `ccxt-flux-sidecar==0.1.0a3`
+- crates.io crates: published at `0.1.0-alpha.3`
 
 Install by surface:
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a2
+pip install ccxt-flux-sidecar==0.1.0a3
 npm install @ccxt-flux/sidecar-client@alpha
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 ```
 
 ## Project Direction
@@ -227,7 +227,7 @@ Current state for Bybit:
 - an exact live forced-resync capture is now checked in and replayed as well, so both recovery modes are covered by observed traces
 - control-frame handling now classifies Bybit rate-limit, service-restart, and session-saturation failures explicitly instead of treating them as generic transport strings
 - malformed hybrid control/data frames are now rejected before they can be mistaken for market-data payloads
-- a first local sidecar product surface now exists through `ccxt-flux-sidecar` with a versioned `v1alpha1` stream registry API and compatibility aliases for the original single-stream Bybit routes
+- a first local sidecar product surface now exists through `ccxt-flux-sidecar` with a versioned `v1alpha1` stream registry API
 - current Bybit hardening follows the documented V5 public order book rules; the current public stream docs do not expose a checksum field
 
 This is still not a general production-grade CCXT companion yet. The remaining gaps are deeper Bybit exchange semantics beyond the current order-book and control-frame rules, longer-run failure-injection coverage, dashboards and alerts, and broader multi-exchange consumer stabilization.
@@ -261,6 +261,10 @@ Installed binary:
 RUST_LOG=info ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
   --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --stream bybit:spot:BTCUSDT:trade \
+  --stream bybit:spot:BTCUSDT:ticker \
+  --stream bybit:spot:BTCUSDT:kline:5 \
+  --stream bybit:linear:BTCUSDT:allLiquidation \
   --output redis://127.0.0.1:6379/0?stream=ccxt-flux-books \
   --output unix:///tmp/ccxt-flux.sock
 ```
@@ -274,6 +278,10 @@ reconnect_delay_ms: 500
 reconnect_max_delay_ms: 2000
 streams:
   - bybit:spot:BTCUSDT:orderbook:50
+  - bybit:spot:BTCUSDT:trade
+  - bybit:spot:BTCUSDT:ticker
+  - bybit:spot:BTCUSDT:kline:5
+  - bybit:linear:BTCUSDT:allLiquidation
 outputs:
   - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
   - unix:///tmp/ccxt-flux.sock
@@ -288,7 +296,11 @@ From a repo checkout:
 ```bash
 RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
   --listen 127.0.0.1:9001 \
-  --stream bybit:spot:BTCUSDT:orderbook:50
+  --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --stream bybit:spot:BTCUSDT:trade \
+  --stream bybit:spot:BTCUSDT:ticker \
+  --stream bybit:spot:BTCUSDT:kline:5 \
+  --stream bybit:linear:BTCUSDT:allLiquidation
 ```
 
 Current endpoints:
@@ -299,10 +311,19 @@ Current endpoints:
 - `GET /v1alpha1/streams/{stream_id}/current`
 - `GET /v1alpha1/streams/{stream_id}/sse`
 
-Compatibility aliases still exist for the primary configured Bybit order book stream:
+Supported stream specs:
 
-- `GET /v1/bybit/orderbook/current`
-- `GET /v1/bybit/orderbook/sse`
+- `bybit:<category>:<symbol>:orderbook:<depth>`
+- `bybit:<category>:<symbol>:trade`
+- `bybit:<category>:<symbol>:ticker`
+- `bybit:<category>:<symbol>:kline:<interval>`
+- `bybit:<category>:<symbol>:allLiquidation`
+
+Category matters:
+
+- Bybit subscriptions are keyed by `category + symbol`, not symbol alone.
+- The same symbol string can exist in different product families. `bybit:spot:BTCUSDT:trade` is the spot market, while `bybit:linear:BTCUSDT:ticker` is the linear perpetual market.
+- Use the category that matches the instrument you want: `spot`, `linear`, `inverse`, or `option`.
 
 ## Testing
 

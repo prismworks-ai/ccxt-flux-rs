@@ -222,12 +222,7 @@ mod tests {
             Duration::from_millis(2500)
         );
         assert_eq!(
-            setup
-                .registry
-                .primary_stream()
-                .expect("primary stream")
-                .descriptor()
-                .id,
+            setup.registry.list_descriptors()[0].id,
             "bybit-spot-btcusdt-orderbook-50"
         );
 

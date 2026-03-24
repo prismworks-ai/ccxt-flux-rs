@@ -13,11 +13,20 @@ npm install @ccxt-flux/sidecar-client@alpha
 Run the published sidecar binary locally:
 
 ```bash
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
 ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
-  --stream bybit:spot:BTCUSDT:orderbook:50
+  --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --stream bybit:spot:BTCUSDT:trade \
+  --stream bybit:spot:BTCUSDT:ticker \
+  --stream bybit:spot:BTCUSDT:kline:5 \
+  --stream bybit:linear:BTCUSDT:allLiquidation
 ```
+
+Category matters:
+
+- Stream specs are `category + symbol`.
+- `bybit:spot:BTCUSDT:...` and `bybit:linear:BTCUSDT:...` are different markets.
 
 Checked-in package-oriented example:
 
@@ -30,13 +39,69 @@ import { SidecarClient } from "@ccxt-flux/sidecar-client";
 
 const client = new SidecarClient("http://127.0.0.1:9001");
 const streams = await client.listStreams();
-const streamId = streams.streams[0].id;
+const orderbookStream = streams.streams.find((stream) => stream.channel === "orderbook");
+const tradeStream = streams.streams.find((stream) => stream.channel === "trade");
+const tickerStream = streams.streams.find((stream) => stream.channel === "ticker");
+const klineStream = streams.streams.find((stream) => stream.channel === "kline");
+const liquidationStream = streams.streams.find(
+  (stream) => stream.channel === "allLiquidation",
+);
 
-console.log(await client.streamHealth(streamId));
+if (!orderbookStream || !tradeStream || !tickerStream || !klineStream || !liquidationStream) {
+  throw new Error("expected orderbook, trade, ticker, kline, and allLiquidation streams");
+}
 
-const stream = client.streamOrderbooks(streamId, (event) => {
-  console.log(event.book.symbol, event.book.sequence);
+console.log(await client.streamHealth(orderbookStream.id));
+console.log(await client.streamHealth(tradeStream.id));
+console.log(await client.streamHealth(tickerStream.id));
+console.log(await client.streamHealth(klineStream.id));
+console.log(await client.streamHealth(liquidationStream.id));
+
+const bookStream = client.streamOrderbooks(orderbookStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log("book", event.book.symbol, event.book.sequence);
 });
 
-setTimeout(() => stream.close(), 30_000);
+const tradeStreamHandle = client.streamTrades(tradeStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log("trade", event.trade.symbol, event.trade.price, event.trade.amount);
+});
+
+const tickerStreamHandle = client.streamTickers(tickerStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log("ticker", event.ticker.symbol, event.ticker.bid, event.ticker.ask);
+});
+
+const klineStreamHandle = client.streamKlines(klineStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log("kline", event.kline.symbol, event.kline.interval, event.kline.close);
+});
+
+const liquidationStreamHandle = client.streamLiquidations(liquidationStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(
+    "allLiquidation",
+    event.liquidation.symbol,
+    event.liquidation.side,
+    event.liquidation.size,
+  );
+});
+
+setTimeout(() => {
+  bookStream.close();
+  tradeStreamHandle.close();
+  tickerStreamHandle.close();
+  klineStreamHandle.close();
+  liquidationStreamHandle.close();
+}, 30_000);
 ```

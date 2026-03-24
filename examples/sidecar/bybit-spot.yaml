@@ -4,6 +4,10 @@ reconnect_delay_ms: 500
 reconnect_max_delay_ms: 2000
 streams:
   - bybit:spot:BTCUSDT:orderbook:50
+  - bybit:spot:BTCUSDT:trade
+  - bybit:spot:BTCUSDT:ticker
+  - bybit:spot:BTCUSDT:kline:5
+  - bybit:linear:BTCUSDT:allLiquidation
 outputs:
   - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
   - unix:///tmp/ccxt-flux.sock

@@ -10,6 +10,8 @@ use thiserror::Error;
 pub enum StreamChannel {
     Trade,
     Ticker,
+    Kline { interval: String },
+    AllLiquidation,
     OrderBook { depth: u16 },
 }
 
@@ -31,6 +33,22 @@ impl StreamSubscription {
         Self {
             market: MarketRef::spot(symbol),
             channel: StreamChannel::Ticker,
+        }
+    }
+
+    pub fn kline(symbol: impl Into<String>, interval: impl Into<String>) -> Self {
+        Self {
+            market: MarketRef::spot(symbol),
+            channel: StreamChannel::Kline {
+                interval: interval.into(),
+            },
+        }
+    }
+
+    pub fn all_liquidation(symbol: impl Into<String>) -> Self {
+        Self {
+            market: MarketRef::spot(symbol),
+            channel: StreamChannel::AllLiquidation,
         }
     }
 

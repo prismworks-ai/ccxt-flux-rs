@@ -1,6 +1,6 @@
 [package]
 name = "ccxt-flux-adapters"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ keywords = ["ccxt", "bybit", "market-data", "orderbook", "websocket"]
 categories = ["finance", "asynchronous"]
 
 [dependencies]
-ccxt-flux-core = { version = "0.1.0-alpha.2", path = "../ccxt-flux-core" }
+ccxt-flux-core = { version = "0.1.0-alpha.3", path = "../ccxt-flux-core" }
 metrics-exporter-prometheus.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
@@ -23,4 +23,4 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-ccxt-flux-testing = { version = "0.1.0-alpha.2", path = "../ccxt-flux-testing" }
+ccxt-flux-testing = { version = "0.1.0-alpha.3", path = "../ccxt-flux-testing" }

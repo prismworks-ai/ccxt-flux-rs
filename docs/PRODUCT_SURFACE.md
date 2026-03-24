@@ -25,10 +25,10 @@ The first product surface is a local sidecar process with a versioned API and a 
 Current scope:
 
 - multiple configured streams per process
-- one implemented stream family today: Bybit public order books
+- one implemented exchange today: Bybit public market data
 - service-level health
 - stream discovery
-- per-stream point-in-time current book access
+- per-stream point-in-time current event access
 - per-stream SSE updates
 - optional Redis Stream fanout
 - optional Unix socket JSONL fanout
@@ -40,7 +40,7 @@ This is still intentionally narrow. The registry/API shape is meant to scale bef
 Install the published sidecar binary:
 
 ```bash
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
 ```
 
 Process startup:
@@ -49,10 +49,20 @@ Process startup:
 ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
   --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --stream bybit:spot:BTCUSDT:trade \
+  --stream bybit:spot:BTCUSDT:ticker \
+  --stream bybit:spot:BTCUSDT:kline:5 \
+  --stream bybit:linear:BTCUSDT:allLiquidation \
   --stream bybit:linear:ETHUSDT:orderbook:200 \
   --output redis://127.0.0.1:6379/0?stream=ccxt-flux-books \
   --output unix:///tmp/ccxt-flux.sock
 ```
+
+Category matters:
+
+- Bybit streams are configured by `category + symbol`.
+- The same symbol string can refer to different markets in different categories. `bybit:spot:BTCUSDT:orderbook:50` and `bybit:linear:BTCUSDT:orderbook:50` are different subscriptions.
+- Choose `spot`, `linear`, `inverse`, or `option` to match the actual instrument you want.
 
 YAML startup:
 
@@ -64,6 +74,10 @@ reconnect_delay_ms: 500
 reconnect_max_delay_ms: 2000
 streams:
   - bybit:spot:BTCUSDT:orderbook:50
+  - bybit:spot:BTCUSDT:trade
+  - bybit:spot:BTCUSDT:ticker
+  - bybit:spot:BTCUSDT:kline:5
+  - bybit:linear:BTCUSDT:allLiquidation
   - bybit:linear:ETHUSDT:orderbook:200
 outputs:
   - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
@@ -99,11 +113,6 @@ Optional sidecar fanout sinks:
 - `redis://<host>:<port>/<db>?stream=<stream-name>` publishes one `XADD` entry per envelope with `stream_id`, `event`, and `payload` fields
 - `unix:///path/to/socket` publishes one JSON object per line to each connected Unix socket client
 
-Compatibility aliases still exist for the primary configured Bybit order book stream:
-
-- `GET /v1/bybit/orderbook/current`
-- `GET /v1/bybit/orderbook/sse`
-
 ### `GET /health`
 
 Use this to decide whether the service has enough live streams to trust.
@@ -124,7 +133,7 @@ Response shape:
         "exchange": "bybit",
         "channel": "orderbook",
         "symbol": "BTCUSDT",
-        "depth": 50,
+        "channel_parameter": "50",
         "category": "spot",
         "market_type": "Spot",
         "testnet": false
@@ -140,13 +149,13 @@ Use this to discover stream ids instead of hardcoding them.
 
 ### `GET /v1alpha1/streams/{stream_id}/current`
 
-Use this for a point-in-time hydrated order book.
+Use this for the latest event on the configured stream. Order book streams return hydrated book envelopes. Trade, ticker, kline, and allLiquidation streams return their matching stateless envelopes.
 
 If the sidecar has not reached a live state yet, it returns `503`.
 
 ### `GET /v1alpha1/streams/{stream_id}/sse`
 
-Use this for continuous updates.
+Use this for continuous updates. Order book streams emit `bootstrap` and `update` events. Trade streams emit `trade` events. Ticker streams emit `ticker` events. Kline streams emit `kline` events. Liquidation streams emit `allLiquidation` events.
 
 Event shape:
 
@@ -161,7 +170,7 @@ Event shape:
     "exchange": "bybit",
     "channel": "orderbook",
     "symbol": "BTCUSDT",
-    "depth": 50,
+    "channel_parameter": "50",
     "category": "spot",
     "market_type": "Spot",
     "testnet": false
@@ -202,7 +211,7 @@ Use `ccxt` for orders and REST.
 Use `ccxt-flux-sidecar` for market data.
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a2 ccxt
+pip install ccxt-flux-sidecar==0.1.0a3 ccxt
 ```
 
 ```python
@@ -297,8 +306,8 @@ The sidecar contract should stay valid even after bindings exist.
 For Rust-first consumers, the new ergonomic path is now:
 
 ```bash
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 cargo add futures-util
 cargo add tokio --features macros,rt-multi-thread
 ```
