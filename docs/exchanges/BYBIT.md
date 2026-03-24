@@ -153,6 +153,11 @@ Per-stream routes:
 - `GET /v1alpha1/streams/{stream_id}/current`
 - `GET /v1alpha1/streams/{stream_id}/sse`
 
+Transport notes:
+
+- SSE streams emit a `heartbeat` event every 15 seconds for sparse channels like `trade`.
+- Current and SSE payloads flatten the market-data fields at the JSON root so direct consumers do not need to unwrap `book`, `trade`, `ticker`, `kline`, or `liquidation`.
+
 ## Python + CCXT
 
 Keep `ccxt` for execution. Use the sidecar for live order book, trade, ticker, kline, and liquidation data.

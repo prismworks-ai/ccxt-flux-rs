@@ -86,7 +86,7 @@ class SidecarClient:
                     if not line.startswith("data: "):
                         continue
                     payload = json.loads(line[6:])
-                    if payload.get("event") == "warning":
+                    if payload.get("event") in {"warning", "heartbeat"}:
                         continue
                     yield parse_stream_envelope(payload)
 
