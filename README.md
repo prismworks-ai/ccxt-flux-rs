@@ -51,7 +51,7 @@ This is a better first integration surface than embedded bindings because it wor
 Install the published sidecar binary:
 
 ```bash
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
 ```
 
 Start the Bybit sidecar:
@@ -81,8 +81,8 @@ Copyable example assets live in [examples/sidecar/bybit-spot.yaml](examples/side
 Embedded Rust quickstart:
 
 ```bash
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 cargo add futures-util
 cargo add tokio --features macros,rt-multi-thread
 ```
@@ -114,18 +114,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 Current distribution status:
 
 - GitHub repo and prereleases: yes, with prebuilt `ccxt-flux-sidecar` archives attached on tagged releases
-- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.2`
-- PyPI package: published as `ccxt-flux-sidecar==0.1.0a2`
-- crates.io crates: published at `0.1.0-alpha.2`
+- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.3`
+- PyPI package: published as `ccxt-flux-sidecar==0.1.0a3`
+- crates.io crates: published at `0.1.0-alpha.3`
 
 Install by surface:
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a2
+pip install ccxt-flux-sidecar==0.1.0a3
 npm install @ccxt-flux/sidecar-client@alpha
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 ```
 
 ## Project Direction

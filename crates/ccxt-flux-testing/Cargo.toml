@@ -1,6 +1,6 @@
 [package]
 name = "ccxt-flux-testing"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ keywords = ["ccxt", "testing", "replay", "fixtures", "orderbook"]
 categories = ["development-tools::testing", "finance"]
 
 [dependencies]
-ccxt-flux-core = { version = "0.1.0-alpha.2", path = "../ccxt-flux-core" }
+ccxt-flux-core = { version = "0.1.0-alpha.3", path = "../ccxt-flux-core" }
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true

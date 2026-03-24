@@ -1,6 +1,6 @@
 {
   "name": "@ccxt-flux/sidecar-client",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Thin TypeScript client for the ccxt-flux sidecar.",
