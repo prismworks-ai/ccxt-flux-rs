@@ -92,6 +92,10 @@ impl OrderBookProjector for BTreeOrderBookProjector {
         apply_delta_levels(&mut self.asks, &delta.asks);
         Ok(())
     }
+
+    fn snapshot(&self, template: &OrderBook) -> OrderBook {
+        Self::snapshot(self, template)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -127,6 +131,12 @@ where
 
     pub fn template(&self) -> Option<&OrderBook> {
         self.template.as_ref()
+    }
+
+    pub fn projected_book(&self) -> Option<OrderBook> {
+        self.template
+            .as_ref()
+            .map(|template| self.projector.snapshot(template))
     }
 
     pub fn into_projector(self) -> P {

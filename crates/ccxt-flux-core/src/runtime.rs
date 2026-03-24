@@ -7,10 +7,12 @@ use crate::{
         record_ws_connect_attempt, record_ws_connect_failure, record_ws_connect_success,
         record_ws_message, recovery_mode_name, stream_channel_name, update_engine_health,
     },
+    state::BookSyncState,
     transport::{HeartbeatPolicy, SubscriptionRequest, WebSocketConfig},
 };
+use async_stream::try_stream;
 use async_trait::async_trait;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, StreamExt, stream::BoxStream};
 use reqwest::Client as HttpClient;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -161,12 +163,30 @@ impl ReconnectState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RecoveryMode {
     Startup,
     Reconnect,
     Resync,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ManagedOrderBookEvent {
+    Bootstrap,
+    Update,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ManagedOrderBookUpdate {
+    pub event: ManagedOrderBookEvent,
+    pub recovery_mode: Option<RecoveryMode>,
+    pub decision: crate::HydrationDecision,
+    pub sync: BookSyncState,
+    pub engine: EngineHealth,
+    pub book: OrderBook,
+}
+
+pub type ManagedOrderBookStream = BoxStream<'static, Result<ManagedOrderBookUpdate, AdapterError>>;
 
 pub struct OrderBookBootstrap<P> {
     pub hydrator: OrderBookHydrator<P>,
@@ -516,7 +536,7 @@ where
     S: SnapshotClient,
 {
     pub async fn fetch_snapshot_for(
-        &self,
+        &mut self,
         subscription: &StreamSubscription,
     ) -> Result<Option<OrderBook>, AdapterError> {
         let exchange = self.adapter.exchange_id();
@@ -555,7 +575,7 @@ where
     }
 
     pub async fn bootstrap_hydrator<P>(
-        &self,
+        &mut self,
         subscription: &StreamSubscription,
         hydrator: &mut OrderBookHydrator<P>,
     ) -> Result<Option<HydrationOutcome>, AdapterError>
@@ -707,6 +727,173 @@ where
             sleep(delay).await;
         }
     }
+
+    pub fn managed_order_book_stream<P, F>(
+        mut self,
+        subscription: StreamSubscription,
+        hydrator_builder: F,
+        reconnect_policy: ReconnectPolicy,
+    ) -> ManagedOrderBookStream
+    where
+        A: Send + Sync + 'static,
+        C: Send + 'static,
+        S: 'static,
+        P: OrderBookProjector + 'static,
+        F: Fn() -> OrderBookHydrator<P> + Send + Sync + 'static,
+    {
+        Box::pin(try_stream! {
+            let mut health = EngineHealth::default();
+            let mut reconnect_state = ReconnectState::new(reconnect_policy);
+            let bootstrap = self
+                .establish_order_book(
+                    &subscription,
+                    &hydrator_builder,
+                    &mut health,
+                    &mut reconnect_state,
+                    RecoveryMode::Startup,
+                    "managed stream startup",
+                )
+                .await?;
+            let mut hydrator = bootstrap.hydrator;
+            yield managed_order_book_update(
+                &hydrator,
+                &bootstrap.outcome,
+                &health,
+                ManagedOrderBookEvent::Bootstrap,
+                Some(RecoveryMode::Startup),
+            )?;
+
+            loop {
+                match self.next_raw_message().await {
+                    Ok(Some(message)) => {
+                        let outcomes = match self
+                            .parse_message(&message)
+                            .and_then(|events| self.apply_order_book_events(&events, &mut hydrator))
+                        {
+                            Ok(outcomes) => outcomes,
+                            Err(error) => {
+                                let bootstrap = self
+                                    .establish_order_book(
+                                        &subscription,
+                                        &hydrator_builder,
+                                        &mut health,
+                                        &mut reconnect_state,
+                                        RecoveryMode::Reconnect,
+                                        &format!("managed parse/apply error: {error}"),
+                                    )
+                                    .await?;
+                                hydrator = bootstrap.hydrator;
+                                yield managed_order_book_update(
+                                    &hydrator,
+                                    &bootstrap.outcome,
+                                    &health,
+                                    ManagedOrderBookEvent::Bootstrap,
+                                    Some(RecoveryMode::Reconnect),
+                                )?;
+                                continue;
+                            }
+                        };
+
+                        for outcome in outcomes {
+                            if outcome.decision == crate::HydrationDecision::ResyncRequired {
+                                let bootstrap = self
+                                    .establish_order_book(
+                                        &subscription,
+                                        &hydrator_builder,
+                                        &mut health,
+                                        &mut reconnect_state,
+                                        RecoveryMode::Resync,
+                                        "managed stream requested resync",
+                                    )
+                                    .await?;
+                                hydrator = bootstrap.hydrator;
+                                yield managed_order_book_update(
+                                    &hydrator,
+                                    &bootstrap.outcome,
+                                    &health,
+                                    ManagedOrderBookEvent::Bootstrap,
+                                    Some(RecoveryMode::Resync),
+                                )?;
+                                break;
+                            }
+
+                            yield managed_order_book_update(
+                                &hydrator,
+                                &outcome,
+                                &health,
+                                ManagedOrderBookEvent::Update,
+                                None,
+                            )?;
+                        }
+                    }
+                    Ok(None) => {
+                        let bootstrap = self
+                            .establish_order_book(
+                                &subscription,
+                                &hydrator_builder,
+                                &mut health,
+                                &mut reconnect_state,
+                                RecoveryMode::Reconnect,
+                                "managed stream closed",
+                            )
+                            .await?;
+                        hydrator = bootstrap.hydrator;
+                        yield managed_order_book_update(
+                            &hydrator,
+                            &bootstrap.outcome,
+                            &health,
+                            ManagedOrderBookEvent::Bootstrap,
+                            Some(RecoveryMode::Reconnect),
+                        )?;
+                    }
+                    Err(error) => {
+                        let bootstrap = self
+                            .establish_order_book(
+                                &subscription,
+                                &hydrator_builder,
+                                &mut health,
+                                &mut reconnect_state,
+                                RecoveryMode::Reconnect,
+                                &format!("managed stream error: {error}"),
+                            )
+                            .await?;
+                        hydrator = bootstrap.hydrator;
+                        yield managed_order_book_update(
+                            &hydrator,
+                            &bootstrap.outcome,
+                            &health,
+                            ManagedOrderBookEvent::Bootstrap,
+                            Some(RecoveryMode::Reconnect),
+                        )?;
+                    }
+                }
+            }
+        })
+    }
+}
+
+fn managed_order_book_update<P>(
+    hydrator: &OrderBookHydrator<P>,
+    outcome: &HydrationOutcome,
+    health: &EngineHealth,
+    event: ManagedOrderBookEvent,
+    recovery_mode: Option<RecoveryMode>,
+) -> Result<ManagedOrderBookUpdate, AdapterError>
+where
+    P: OrderBookProjector,
+{
+    let book = hydrator.projected_book().ok_or_else(|| {
+        AdapterError::Transport("managed order book update missing projected state".to_string())
+    })?;
+
+    Ok(ManagedOrderBookUpdate {
+        event,
+        recovery_mode,
+        decision: outcome.decision.clone(),
+        sync: outcome.state.clone(),
+        engine: health.clone(),
+        book,
+    })
 }
 
 struct HeartbeatState {
@@ -781,8 +968,8 @@ fn subscription_channel_label(subscriptions: &[StreamSubscription]) -> &'static 
 #[cfg(test)]
 mod tests {
     use super::{
-        AsyncMarketDataEngine, EngineHealth, EnginePhase, PublicStreamConnection, ReconnectPolicy,
-        ReconnectState, RecoveryMode, SnapshotClient,
+        AsyncMarketDataEngine, EngineHealth, EnginePhase, ManagedOrderBookEvent,
+        PublicStreamConnection, ReconnectPolicy, ReconnectState, RecoveryMode, SnapshotClient,
     };
     use crate::{
         adapter::{
@@ -801,6 +988,7 @@ mod tests {
         transport::{HeartbeatPolicy, SubscriptionRequest, WebSocketConfig, WebSocketEndpoint},
     };
     use async_trait::async_trait;
+    use futures_util::StreamExt;
     use rust_decimal::Decimal;
     use std::{collections::VecDeque, sync::Mutex};
 
@@ -868,6 +1056,15 @@ mod tests {
                     base_volume: None,
                     quote_volume: None,
                 })]);
+            }
+
+            if let Some(sequence) = message.strip_prefix("delta:") {
+                let sequence = sequence
+                    .parse::<u64>()
+                    .map_err(|err| AdapterError::InvalidMessage(err.to_string()))?;
+                return Ok(vec![MarketEvent::OrderBookDelta(
+                    sample_order_book_with_sequence(sequence),
+                )]);
             }
 
             Err(AdapterError::UnsupportedMessage)
@@ -984,15 +1181,19 @@ mod tests {
     }
 
     fn sample_order_book() -> OrderBook {
+        sample_order_book_with_sequence(10)
+    }
+
+    fn sample_order_book_with_sequence(sequence: u64) -> OrderBook {
         OrderBook {
             exchange: "test".to_string(),
             symbol: "BTCUSDT".to_string(),
             timestamp_ms: 1,
-            nonce: Some(10),
-            sequence: Some(10),
+            nonce: Some(sequence),
+            sequence: Some(sequence),
             bids: vec![OrderBookLevel {
                 price: Decimal::from_str_exact("100.0").unwrap(),
-                amount: Decimal::from_str_exact("1.0").unwrap(),
+                amount: Decimal::from_str_exact("1.0").unwrap() + Decimal::from(sequence - 10),
             }],
             asks: vec![OrderBookLevel {
                 price: Decimal::from_str_exact("101.0").unwrap(),
@@ -1209,5 +1410,95 @@ mod tests {
         assert_eq!(health.consecutive_failures, 0);
         assert!(health.last_error.is_none());
         assert_eq!(reconnect_state.attempts(), 0);
+    }
+
+    #[tokio::test]
+    async fn managed_order_book_stream_bootstraps_and_applies_deltas() {
+        let adapter = TestAdapter;
+        let connection = TestConnection {
+            messages: VecDeque::from([String::from("delta:11")]),
+            ..Default::default()
+        };
+        let snapshot_client = TestSnapshotClient;
+        let engine = AsyncMarketDataEngine::new(adapter, connection, snapshot_client);
+        let subscription =
+            StreamSubscription::order_book("BTCUSDT", 50).with_market_type(MarketType::Spot);
+        let mut stream = engine.managed_order_book_stream(
+            subscription,
+            || {
+                OrderBookHydrator::new(
+                    HydrationConfig::default(),
+                    BTreeOrderBookProjector::default(),
+                )
+            },
+            ReconnectPolicy {
+                initial_delay: std::time::Duration::ZERO,
+                max_delay: std::time::Duration::ZERO,
+                multiplier: 2,
+            },
+        );
+
+        let bootstrap = stream
+            .next()
+            .await
+            .expect("bootstrap item")
+            .expect("bootstrap result");
+        assert_eq!(bootstrap.event, ManagedOrderBookEvent::Bootstrap);
+        assert_eq!(bootstrap.recovery_mode, Some(RecoveryMode::Startup));
+        assert_eq!(bootstrap.book.sequence, Some(10));
+
+        let update = stream
+            .next()
+            .await
+            .expect("update item")
+            .expect("update result");
+        assert_eq!(update.event, ManagedOrderBookEvent::Update);
+        assert_eq!(update.recovery_mode, None);
+        assert_eq!(update.book.sequence, Some(11));
+        assert_eq!(update.book.bids[0].amount.to_string(), "2.0");
+    }
+
+    #[tokio::test]
+    async fn managed_order_book_stream_reestablishes_after_parse_failures() {
+        let adapter = TestAdapter;
+        let connection = TestConnection {
+            messages: VecDeque::from([String::from("bad-message")]),
+            ..Default::default()
+        };
+        let snapshot_client = TestSnapshotClient;
+        let engine = AsyncMarketDataEngine::new(adapter, connection, snapshot_client);
+        let subscription =
+            StreamSubscription::order_book("BTCUSDT", 50).with_market_type(MarketType::Spot);
+        let mut stream = engine.managed_order_book_stream(
+            subscription,
+            || {
+                OrderBookHydrator::new(
+                    HydrationConfig::default(),
+                    BTreeOrderBookProjector::default(),
+                )
+            },
+            ReconnectPolicy {
+                initial_delay: std::time::Duration::ZERO,
+                max_delay: std::time::Duration::ZERO,
+                multiplier: 2,
+            },
+        );
+
+        let first = stream
+            .next()
+            .await
+            .expect("first item")
+            .expect("first bootstrap");
+        assert_eq!(first.event, ManagedOrderBookEvent::Bootstrap);
+        assert_eq!(first.recovery_mode, Some(RecoveryMode::Startup));
+
+        let second = stream
+            .next()
+            .await
+            .expect("second item")
+            .expect("reconnect bootstrap");
+        assert_eq!(second.event, ManagedOrderBookEvent::Bootstrap);
+        assert_eq!(second.recovery_mode, Some(RecoveryMode::Reconnect));
+        assert_eq!(second.engine.successful_reconnects, 1);
     }
 }

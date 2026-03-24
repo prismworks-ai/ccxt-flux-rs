@@ -105,4 +105,5 @@ impl<T> ExchangeAdapter for T where
 pub trait OrderBookProjector: Send + Sync {
     fn apply_snapshot(&mut self, snapshot: &OrderBook);
     fn apply_delta(&mut self, delta: &OrderBook) -> Result<(), AdapterError>;
+    fn snapshot(&self, template: &OrderBook) -> OrderBook;
 }
