@@ -1,6 +1,10 @@
 # ccxt-flux-rs
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![crates.io](https://img.shields.io/crates/v/ccxt-flux-sidecar.svg)](https://crates.io/crates/ccxt-flux-sidecar)
+[![docs.rs](https://img.shields.io/docsrs/ccxt-flux-sidecar)](https://docs.rs/ccxt-flux-sidecar)
+[![PyPI](https://img.shields.io/pypi/v/ccxt-flux-sidecar.svg)](https://pypi.org/project/ccxt-flux-sidecar/)
+[![npm](https://img.shields.io/npm/v/%40ccxt-flux%2Fsidecar-client/alpha.svg)](https://www.npmjs.com/package/@ccxt-flux/sidecar-client)
 ![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
 ![Async First](https://img.shields.io/badge/runtime-async--first-0a7ea4)
 ![Bybit V5](https://img.shields.io/badge/exchange-Bybit%20V5-18181b)
@@ -70,9 +74,17 @@ See [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md).
 Current distribution status:
 
 - GitHub repo and prereleases: yes
-- npm package: metadata prepared, not published yet
-- PyPI package: metadata prepared, not published yet
-- crates.io crates: not published yet
+- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.2`
+- PyPI package: published as `ccxt-flux-sidecar==0.1.0a2`
+- crates.io crates: published at `0.1.0-alpha.2`
+
+Install:
+
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2
+npm install @ccxt-flux/sidecar-client@alpha
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+```
 
 ## Project Direction
 

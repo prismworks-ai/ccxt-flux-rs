@@ -7,10 +7,11 @@ This project is still in the prerelease stage.
 The supported release order is:
 
 1. GitHub prereleases for the repo as a whole
-2. npm and PyPI publication for the sidecar clients once their contracts are stable
-3. crates.io publication only after the Rust library API is intentionally stabilized
+2. npm and PyPI prerelease publication for the sidecar clients
+3. crates.io prerelease publication for the Rust crate set
+4. stable registry publication only after the public surfaces are intentionally frozen
 
-That means the presence of package metadata in `clients/python` and `clients/typescript` does not imply the packages are already published.
+That means registry publication is allowed during alpha, but alpha package versions must remain explicit prereleases.
 
 ## Versioning
 

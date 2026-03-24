@@ -6,6 +6,14 @@ The format is loosely based on Keep a Changelog.
 
 ## Unreleased
 
+## 0.1.0-alpha.2 - 2026-03-22
+
+### Changed
+
+- align publishable package versions with prerelease semantics
+- prepare the Rust crate graph for coordinated crates.io publication
+- prepare the Python and TypeScript sidecar clients for alpha registry distribution
+
 ## 0.1.0-alpha.1 - 2026-03-22
 
 ### Added

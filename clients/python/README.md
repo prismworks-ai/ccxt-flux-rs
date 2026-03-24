@@ -4,7 +4,11 @@ Thin Python client for the versioned `ccxt-flux-sidecar` HTTP/SSE surface.
 
 For the full Bybit integration flow, see [docs/exchanges/BYBIT.md](/Users/rishirandhawa/projects/ccxt-flux-rs/docs/exchanges/BYBIT.md).
 
-This package metadata is prepared for future PyPI publication, but it is not published yet.
+Published on PyPI:
+
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2
+```
 
 Current assumptions:
 
