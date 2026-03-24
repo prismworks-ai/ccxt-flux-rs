@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ccxt-flux-sidecar"
-version = "0.1.0a2"
+version = "0.1.0a3"
 description = "Thin Python client for the ccxt-flux sidecar."
 readme = "README.md"
 license = "Apache-2.0"

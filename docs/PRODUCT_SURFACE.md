@@ -40,7 +40,7 @@ This is still intentionally narrow. The registry/API shape is meant to scale bef
 Install the published sidecar binary:
 
 ```bash
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
 ```
 
 Process startup:
@@ -202,7 +202,7 @@ Use `ccxt` for orders and REST.
 Use `ccxt-flux-sidecar` for market data.
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a2 ccxt
+pip install ccxt-flux-sidecar==0.1.0a3 ccxt
 ```
 
 ```python
@@ -297,8 +297,8 @@ The sidecar contract should stay valid even after bindings exist.
 For Rust-first consumers, the new ergonomic path is now:
 
 ```bash
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 cargo add futures-util
 cargo add tokio --features macros,rt-multi-thread
 ```

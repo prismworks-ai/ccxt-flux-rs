@@ -51,11 +51,11 @@ That means:
 Install by surface:
 
 ```bash
-cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
-pip install ccxt-flux-sidecar==0.1.0a2
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
+pip install ccxt-flux-sidecar==0.1.0a3
 npm install @ccxt-flux/sidecar-client@alpha
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 ```
 
 ## Start The Sidecar
@@ -137,7 +137,7 @@ Compatibility aliases for the primary configured Bybit stream:
 Keep `ccxt` for execution. Use the sidecar for the live book.
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a2 ccxt
+pip install ccxt-flux-sidecar==0.1.0a3 ccxt
 ```
 
 ```python
@@ -166,7 +166,7 @@ asyncio.run(main())
 Keep the native SDK for trading and private APIs. Replace only your public order book websocket logic.
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a2
+pip install ccxt-flux-sidecar==0.1.0a3
 ```
 
 ```python
@@ -238,8 +238,8 @@ setTimeout(() => stream.close(), 30_000);
 Use the crates directly when the host service is already in Rust:
 
 ```bash
-cargo add ccxt-flux-adapters@0.1.0-alpha.2
-cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add ccxt-flux-adapters@0.1.0-alpha.3
+cargo add ccxt-flux-core@0.1.0-alpha.3
 cargo add futures-util
 cargo add tokio --features macros,rt-multi-thread
 ```
