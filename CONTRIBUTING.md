@@ -4,6 +4,8 @@ Thanks for contributing to `ccxt-flux-rs`.
 
 This project is still early and the quality bar is intentionally high because the main goal is correct market state, not adapter count.
 
+Project stewardship currently sits with `PrismWorks AI Inc.` through the `prismworks-ai` GitHub organization.
+
 ## Before You Start
 
 Read these first:

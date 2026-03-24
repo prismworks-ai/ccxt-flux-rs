@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "ccxt-flux-adapters"
-version = "0.1.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "ccxt-flux-core",
  "ccxt-flux-testing",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "ccxt-flux-core"
-version = "0.1.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "ccxt-flux-sidecar"
-version = "0.1.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "ccxt-flux-testing"
-version = "0.1.0"
+version = "0.1.0-alpha.2"
 dependencies = [
  "ccxt-flux-core",
  "rust_decimal",

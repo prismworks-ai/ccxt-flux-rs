@@ -1,15 +1,90 @@
 # ccxt-flux-rs
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![crates.io](https://img.shields.io/crates/v/ccxt-flux-sidecar.svg)](https://crates.io/crates/ccxt-flux-sidecar)
+[![docs.rs](https://img.shields.io/docsrs/ccxt-flux-sidecar)](https://docs.rs/ccxt-flux-sidecar)
+[![PyPI](https://img.shields.io/pypi/v/ccxt-flux-sidecar.svg)](https://pypi.org/project/ccxt-flux-sidecar/)
+[![npm](https://img.shields.io/npm/v/%40ccxt-flux%2Fsidecar-client/alpha.svg)](https://www.npmjs.com/package/@ccxt-flux/sidecar-client)
 ![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
 ![Async First](https://img.shields.io/badge/runtime-async--first-0a7ea4)
 ![Bybit V5](https://img.shields.io/badge/exchange-Bybit%20V5-18181b)
 
 `ccxt-flux-rs` is a Rust market data engine for CCXT users who need reliable, high-performance exchange streaming.
 
-The project is focused on one hard problem: turning exchange-specific WebSocket feeds and REST snapshots into deterministic, normalized, live market state that applications can trust.
+This repository is published under the `prismworks-ai` organization and maintained by `PrismWorks AI Inc.`.
+
+It solves one specific problem: turning exchange WebSocket feeds plus REST snapshots into a deterministic live order book that Python and TypeScript apps can trust.
 
 The library is being built async-first. Network transport, subscription orchestration, and snapshot fetching are async; parsing and local state projection stay synchronous inside that runtime.
+
+## What It Solves
+
+If you use `ccxt`, `ccxt.pro`, or a native exchange SDK today, the hardest part of public market data is usually not opening the socket. It is keeping local market state correct when:
+
+- you need to merge a REST snapshot with WebSocket deltas
+- the exchange sends sequence-bearing updates that can arrive stale or out of order
+- the stream disconnects and needs reconnect plus re-bootstrap
+- your trading app is in Python or TypeScript, but correctness pressure sits in the market-data layer
+
+`ccxt-flux-rs` moves that logic into a Rust engine and sidecar so your app can keep its existing SDK for orders while delegating public market-data correctness.
+
+## Why Sidecar
+
+The first product surface is a local sidecar service.
+
+That means:
+
+- keep `ccxt` or the Bybit SDK for trading and private endpoints
+- replace fragile public order book websocket logic with `ccxt-flux-sidecar`
+- consume a hydrated live book over local HTTP or SSE from Python or TypeScript
+
+This is a better first integration surface than embedded bindings because it works across runtimes immediately and keeps the Rust engine isolated, testable, and operationally simple.
+
+## Who Should Use This
+
+- teams using `ccxt` or `ccxt.pro` that want a more reliable public order book path
+- teams using Bybit's native SDK but tired of maintaining websocket hydration and recovery code
+- Python or TypeScript apps that want exchange-grade market state without rewriting the rest of the stack in Rust
+
+## Quickstart
+
+Start the Bybit sidecar:
+
+```bash
+RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
+  --listen 127.0.0.1:9001 \
+  --stream bybit:spot:BTCUSDT:orderbook:50
+```
+
+Then:
+
+1. discover the stream id with `GET /v1alpha1/streams`
+2. read the latest hydrated book from `GET /v1alpha1/streams/{stream_id}/current`
+3. subscribe to live updates from `GET /v1alpha1/streams/{stream_id}/sse`
+
+Bybit integration examples:
+
+- Python + `ccxt`
+- Python + Bybit native SDK
+- TypeScript + `ccxt`
+- TypeScript + Bybit native SDK
+
+See [docs/exchanges/BYBIT.md](docs/exchanges/BYBIT.md).
+
+Current distribution status:
+
+- GitHub repo and prereleases: yes
+- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.2`
+- PyPI package: published as `ccxt-flux-sidecar==0.1.0a2`
+- crates.io crates: published at `0.1.0-alpha.2`
+
+Install:
+
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2
+npm install @ccxt-flux/sidecar-client@alpha
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+```
 
 ## Project Direction
 
@@ -21,20 +96,6 @@ The goal is to build a real-time data engine that:
 - solves order book hydration correctly
 - handles sequence gaps, re-syncs, and recovery
 - provides a strong Rust core first, with bindings added later if justified
-
-## Why This Exists
-
-Many teams can open a WebSocket.
-
-Far fewer teams implement exchange-grade state management correctly across:
-
-- REST snapshot plus WebSocket diff synchronization
-- sequence validation
-- dropped message detection
-- exchange-specific reconciliation rules
-- recovery after disconnects or stale books
-
-`ccxt-flux-rs` is meant to make that layer reusable, testable, and fast.
 
 ## Initial Scope
 
@@ -249,6 +310,7 @@ Project policies:
 - [SECURITY.md](SECURITY.md)
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - [CHANGELOG.md](CHANGELOG.md)
+- [docs/RELEASING.md](docs/RELEASING.md)
 
 ## Roadmap
 

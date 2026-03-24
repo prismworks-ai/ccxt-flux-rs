@@ -1,14 +1,46 @@
 {
   "name": "@ccxt-flux/sidecar-client",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.0-alpha.2",
   "license": "Apache-2.0",
   "type": "module",
   "description": "Thin TypeScript client for the ccxt-flux sidecar.",
+  "homepage": "https://github.com/prismworks-ai/ccxt-flux-rs/tree/main/clients/typescript",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prismworks-ai/ccxt-flux-rs.git",
+    "directory": "clients/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/prismworks-ai/ccxt-flux-rs/issues"
+  },
+  "keywords": [
+    "ccxt",
+    "ccxt-pro",
+    "bybit",
+    "sidecar",
+    "market-data",
+    "orderbook",
+    "websocket"
+  ],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "eventsource": "^3.0.7"
