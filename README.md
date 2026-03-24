@@ -311,6 +311,11 @@ Current endpoints:
 - `GET /v1alpha1/streams/{stream_id}/current`
 - `GET /v1alpha1/streams/{stream_id}/sse`
 
+SSE notes:
+
+- sparse streams emit a `heartbeat` event every 15 seconds so common SSE clients stay connected
+- market-data fields are flattened at the root of the JSON payload instead of being nested under `book`, `trade`, or similar keys
+
 Supported stream specs:
 
 - `bybit:<category>:<symbol>:orderbook:<depth>`

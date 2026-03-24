@@ -149,13 +149,13 @@ Use this to discover stream ids instead of hardcoding them.
 
 ### `GET /v1alpha1/streams/{stream_id}/current`
 
-Use this for the latest event on the configured stream. Order book streams return hydrated book envelopes. Trade, ticker, kline, and allLiquidation streams return their matching stateless envelopes.
+Use this for the latest event on the configured stream. Order book streams return hydrated book envelopes. Trade, ticker, kline, and allLiquidation streams return their matching stateless envelopes. The market-data fields are flattened at the root of the JSON payload instead of being nested under `book`, `trade`, `ticker`, `kline`, or `liquidation`.
 
 If the sidecar has not reached a live state yet, it returns `503`.
 
 ### `GET /v1alpha1/streams/{stream_id}/sse`
 
-Use this for continuous updates. Order book streams emit `bootstrap` and `update` events. Trade streams emit `trade` events. Ticker streams emit `ticker` events. Kline streams emit `kline` events. Liquidation streams emit `allLiquidation` events.
+Use this for continuous updates. Order book streams emit `bootstrap` and `update` events. Trade streams emit `trade` events. Ticker streams emit `ticker` events. Kline streams emit `kline` events. Liquidation streams emit `allLiquidation` events. Every SSE stream also emits a `heartbeat` event every 15 seconds to keep sparse connections alive.
 
 Event shape:
 
@@ -191,15 +191,17 @@ Event shape:
     "resync_count": 0,
     "last_error": null
   },
-  "book": {
-    "exchange": "bybit",
-    "symbol": "BTCUSDT",
-    "timestamp_ms": 1716863718905,
-    "nonce": 230704,
-    "sequence": 1432604333,
-    "bids": [["65485.47", "47.081829"]],
-    "asks": [["65557.7", "16.606555"]]
-  }
+  "exchange": "bybit",
+  "symbol": "BTCUSDT",
+  "timestamp_ms": 1716863718905,
+  "nonce": 230704,
+  "sequence": 1432604333,
+  "bids": [
+    { "price": "65485.47", "amount": "47.081829" }
+  ],
+  "asks": [
+    { "price": "65557.7", "amount": "16.606555" }
+  ]
 }
 ```
 
