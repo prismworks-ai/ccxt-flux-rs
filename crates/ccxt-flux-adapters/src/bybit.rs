@@ -1,8 +1,11 @@
 use ccxt_flux_core::{
-    AdapterDescriptor, AdapterError, ChannelCapability, ExchangeCapabilities, GapRecoveryPolicy,
-    HeartbeatPolicy, HydrationMode, HydrationPolicyProvider, MarketEvent, MarketType, OrderBook,
-    OrderBookLevel, PublicMarketDataAdapter, SequencingMode, SnapshotSource, StreamChannel,
-    StreamSubscription, SubscriptionRequest, Ticker, Trade, WebSocketConfig, WebSocketEndpoint,
+    AdapterDescriptor, AdapterError, AsyncMarketDataEngine, BTreeOrderBookProjector,
+    ChannelCapability, ExchangeCapabilities, GapRecoveryPolicy, HeartbeatPolicy,
+    HttpOrderBookSnapshotClient, HydrationConfig, HydrationMode, HydrationPolicyProvider,
+    ManagedOrderBookStream, MarketEvent, MarketType, OrderBook, OrderBookHydrator, OrderBookLevel,
+    PublicMarketDataAdapter, ReconnectPolicy, SequencingMode, SnapshotSource, StreamChannel,
+    StreamSubscription, SubscriptionRequest, Ticker, TokioWebSocketConnection, Trade,
+    WebSocketConfig, WebSocketEndpoint,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -47,6 +50,13 @@ pub struct BybitAdapter {
     testnet: bool,
 }
 
+type BybitSnapshotParser = fn(&str, &str) -> Result<OrderBook, AdapterError>;
+pub type BybitEngine = AsyncMarketDataEngine<
+    BybitAdapter,
+    TokioWebSocketConnection,
+    HttpOrderBookSnapshotClient<BybitSnapshotParser>,
+>;
+
 impl BybitAdapter {
     pub fn new(category: BybitMarketCategory, testnet: bool) -> Self {
         Self { category, testnet }
@@ -70,6 +80,49 @@ impl BybitAdapter {
         } else {
             "https://api.bybit.com"
         }
+    }
+
+    pub fn market_type(&self) -> MarketType {
+        match self.category {
+            BybitMarketCategory::Spot => MarketType::Spot,
+            BybitMarketCategory::Linear => MarketType::PerpetualLinear,
+            BybitMarketCategory::Inverse => MarketType::PerpetualInverse,
+            BybitMarketCategory::Option => MarketType::Option,
+        }
+    }
+
+    pub fn order_book_subscription(
+        &self,
+        symbol: impl Into<String>,
+        depth: u16,
+    ) -> StreamSubscription {
+        StreamSubscription::order_book(symbol, depth).with_market_type(self.market_type())
+    }
+
+    pub fn snapshot_client(&self) -> HttpOrderBookSnapshotClient<BybitSnapshotParser> {
+        HttpOrderBookSnapshotClient::new(
+            self.rest_base_url(),
+            parse_bybit_orderbook_snapshot as BybitSnapshotParser,
+        )
+    }
+
+    pub fn into_engine(self) -> BybitEngine {
+        let snapshot_client = self.snapshot_client();
+        let connection = TokioWebSocketConnection::new();
+        AsyncMarketDataEngine::new(self, connection, snapshot_client)
+    }
+
+    pub fn subscribe_order_book(
+        self,
+        symbol: impl Into<String>,
+        depth: u16,
+    ) -> ManagedOrderBookStream {
+        let subscription = self.order_book_subscription(symbol, depth);
+        self.into_engine().managed_order_book_stream(
+            subscription,
+            default_order_book_hydrator,
+            ReconnectPolicy::default(),
+        )
     }
 
     pub fn parse_orderbook_snapshot_response(body: &str) -> Result<OrderBook, AdapterError> {
@@ -295,6 +348,23 @@ impl BybitAdapter {
 
         Ok(vec![event])
     }
+}
+
+pub fn default_order_book_hydrator() -> OrderBookHydrator<BTreeOrderBookProjector> {
+    OrderBookHydrator::new(
+        HydrationConfig {
+            sequencing: SequencingMode::CrossSequence,
+            gap_recovery: GapRecoveryPolicy::RefetchSnapshot,
+            max_buffered_deltas: 1_024,
+            require_strict_increment: false,
+        },
+        BTreeOrderBookProjector::default(),
+    )
+}
+
+fn parse_bybit_orderbook_snapshot(path: &str, body: &str) -> Result<OrderBook, AdapterError> {
+    let _ = path;
+    BybitAdapter::parse_orderbook_snapshot_response(body)
 }
 
 impl AdapterDescriptor for BybitAdapter {

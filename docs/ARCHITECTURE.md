@@ -191,7 +191,7 @@ The current sidecar foundation includes:
 - a stream registry instead of one hardcoded stream per process
 - per-stream SSE and current-book endpoints
 - compatibility aliases for the original single-stream Bybit routes
-- thin client scaffolds for Python and TypeScript
+- thin published clients for Python and TypeScript
 
 That split is important for scaling to many exchanges. New adapters should extend the engine contracts first, then be surfaced through the sidecar registry, not by hardcoding new endpoints directly into the binary.
 

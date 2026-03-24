@@ -1,24 +1,36 @@
-use crate::api::{OrderBookEnvelope, StreamDescriptor, StreamHealthResponse, StreamHealthSummary};
+use crate::{
+    api::{OrderBookEnvelope, StreamDescriptor, StreamHealthResponse, StreamHealthSummary},
+    output::OutputSink,
+};
 use ccxt_flux_core::{EngineHealth, SyncStatus};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{RwLock, broadcast};
+use tracing::warn;
 
-#[derive(Debug)]
 pub struct StreamState {
     descriptor: StreamDescriptor,
     latest: RwLock<Option<OrderBookEnvelope>>,
     health: RwLock<EngineHealth>,
     events: broadcast::Sender<OrderBookEnvelope>,
+    outputs: Vec<Arc<OutputSink>>,
 }
 
 impl StreamState {
     pub fn new(descriptor: StreamDescriptor) -> Self {
+        Self::with_outputs(descriptor, Vec::new())
+    }
+
+    pub(crate) fn with_outputs(
+        descriptor: StreamDescriptor,
+        outputs: Vec<Arc<OutputSink>>,
+    ) -> Self {
         let (events, _) = broadcast::channel(512);
         Self {
             descriptor,
             latest: RwLock::new(None),
             health: RwLock::new(EngineHealth::default()),
             events,
+            outputs,
         }
     }
 
@@ -40,7 +52,16 @@ impl StreamState {
 
     pub async fn publish(&self, envelope: OrderBookEnvelope) {
         *self.latest.write().await = Some(envelope.clone());
-        let _ = self.events.send(envelope);
+        let _ = self.events.send(envelope.clone());
+        for output in &self.outputs {
+            if let Err(error) = output.publish(&envelope).await {
+                warn!(
+                    stream_id = %self.descriptor.id,
+                    error = %error,
+                    "failed to publish sidecar output"
+                );
+            }
+        }
     }
 
     pub async fn health_response(&self) -> StreamHealthResponse {
@@ -72,7 +93,6 @@ impl StreamState {
     }
 }
 
-#[derive(Debug)]
 pub struct SidecarRegistry {
     streams: HashMap<String, Arc<StreamState>>,
     order: Vec<String>,

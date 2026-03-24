@@ -48,12 +48,22 @@ That means:
 - Bybit native SDK users keep the native SDK for orders
 - both groups replace public order book streaming with the sidecar
 
+Install by surface:
+
+```bash
+cargo install ccxt-flux-sidecar --version 0.1.0-alpha.2
+pip install ccxt-flux-sidecar==0.1.0a2
+npm install @ccxt-flux/sidecar-client@alpha
+cargo add ccxt-flux-adapters@0.1.0-alpha.2
+cargo add ccxt-flux-core@0.1.0-alpha.2
+```
+
 ## Start The Sidecar
 
 Spot example:
 
 ```bash
-RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
+RUST_LOG=info ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
   --stream bybit:spot:BTCUSDT:orderbook:50
 ```
@@ -61,10 +71,40 @@ RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
 Linear example:
 
 ```bash
-RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
+RUST_LOG=info ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
   --stream bybit:linear:BTCUSDT:orderbook:50
 ```
+
+YAML example:
+
+```yaml
+listen: 127.0.0.1:9001
+json_logs: true
+streams:
+  - bybit:spot:BTCUSDT:orderbook:50
+outputs:
+  - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
+  - unix:///tmp/ccxt-flux.sock
+```
+
+```bash
+RUST_LOG=info ccxt-flux-sidecar --config ./examples/sidecar/bybit-spot.yaml
+```
+
+From a repo checkout:
+
+```bash
+RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
+  --listen 127.0.0.1:9001 \
+  --stream bybit:spot:BTCUSDT:orderbook:50
+```
+
+Checked-in example assets:
+
+- [examples/sidecar/bybit-spot.yaml](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/sidecar/bybit-spot.yaml)
+- [examples/python/bybit_sidecar_client.py](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/python/bybit_sidecar_client.py)
+- [examples/typescript/bybit_sidecar_client.ts](/Users/rishirandhawa/projects/ccxt-flux-rs/examples/typescript/bybit_sidecar_client.ts)
 
 Useful flags:
 
@@ -96,6 +136,10 @@ Compatibility aliases for the primary configured Bybit stream:
 
 Keep `ccxt` for execution. Use the sidecar for the live book.
 
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2 ccxt
+```
+
 ```python
 import asyncio
 import ccxt.async_support as ccxt
@@ -121,6 +165,10 @@ asyncio.run(main())
 
 Keep the native SDK for trading and private APIs. Replace only your public order book websocket logic.
 
+```bash
+pip install ccxt-flux-sidecar==0.1.0a2
+```
+
 ```python
 import asyncio
 from ccxt_flux_sidecar import SidecarClient
@@ -140,6 +188,10 @@ asyncio.run(main())
 ## TypeScript + CCXT
 
 Keep `ccxt` for execution. Use the sidecar for hydrated public market data.
+
+```bash
+npm install @ccxt-flux/sidecar-client@alpha ccxt
+```
 
 ```ts
 import ccxt from "ccxt";
@@ -163,6 +215,10 @@ setTimeout(() => stream.close(), 30_000);
 
 Keep the Bybit SDK for orders and private APIs. Replace only the public market-data path.
 
+```bash
+npm install @ccxt-flux/sidecar-client@alpha
+```
+
 ```ts
 import { SidecarClient } from "@ccxt-flux/sidecar-client";
 
@@ -175,6 +231,41 @@ const stream = client.streamOrderbooks(streamId, (event) => {
 });
 
 setTimeout(() => stream.close(), 30_000);
+```
+
+## Embedded Rust
+
+Use the crates directly when the host service is already in Rust:
+
+```bash
+cargo add ccxt-flux-adapters@0.1.0-alpha.2
+cargo add ccxt-flux-core@0.1.0-alpha.2
+cargo add futures-util
+cargo add tokio --features macros,rt-multi-thread
+```
+
+```rust
+use ccxt_flux_adapters::{BybitAdapter, BybitMarketCategory};
+use ccxt_flux_core::prelude::*;
+use futures_util::StreamExt;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut stream = BybitAdapter::new(BybitMarketCategory::Spot, false)
+        .subscribe_order_book("BTCUSDT", 50);
+
+    while let Some(update) = stream.next().await {
+        let update = update?;
+        println!(
+            "event={:?} seq={:?} mid={:?}",
+            update.event,
+            update.book.sequence,
+            update.book.mid_price_f64()
+        );
+    }
+
+    Ok(())
+}
 ```
 
 ## Migration Summary

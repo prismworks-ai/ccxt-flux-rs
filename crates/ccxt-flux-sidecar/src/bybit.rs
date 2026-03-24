@@ -3,13 +3,13 @@ use crate::{
     cli::{BybitCategoryArg, StreamConfig},
     registry::StreamState,
 };
-use ccxt_flux_adapters::{BybitAdapter, BybitMarketCategory};
+use ccxt_flux_adapters::{BybitAdapter, BybitMarketCategory, default_order_book_hydrator};
 use ccxt_flux_core::{
     AdapterDescriptor, AdapterError, AsyncMarketDataEngine, BTreeOrderBookProjector,
-    GapRecoveryPolicy, HttpOrderBookSnapshotClient, HydrationConfig, HydrationDecision,
-    HydrationOutcome, JsonlPayloadCapture, OrderBook, OrderBookBootstrap, OrderBookHydrator,
-    PublicStreamConnection, ReconnectPolicy, ReconnectState, RecoveryMode, SequencingMode,
-    SnapshotClient, StreamChannel, StreamSubscription, TokioWebSocketConnection,
+    HttpOrderBookSnapshotClient, HydrationDecision, HydrationOutcome, JsonlPayloadCapture,
+    OrderBook, OrderBookBootstrap, OrderBookHydrator, PublicStreamConnection, ReconnectPolicy,
+    ReconnectState, RecoveryMode, SnapshotClient, StreamChannel, StreamSubscription,
+    TokioWebSocketConnection,
 };
 use std::{
     sync::Arc,
@@ -238,15 +238,7 @@ fn build_subscription(config: &StreamConfig) -> StreamSubscription {
 }
 
 fn build_hydrator() -> OrderBookHydrator<BTreeOrderBookProjector> {
-    OrderBookHydrator::new(
-        HydrationConfig {
-            sequencing: SequencingMode::CrossSequence,
-            gap_recovery: GapRecoveryPolicy::RefetchSnapshot,
-            max_buffered_deltas: 1_024,
-            require_strict_increment: false,
-        },
-        BTreeOrderBookProjector::default(),
-    )
+    default_order_book_hydrator()
 }
 
 async fn establish<C, S>(

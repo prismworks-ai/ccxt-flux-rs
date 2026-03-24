@@ -1,16 +1,24 @@
-use crate::api::StreamDescriptor;
+use crate::{
+    api::StreamDescriptor,
+    output::{OutputConfig, parse_output_specs},
+};
 use ccxt_flux_core::MarketType;
 use clap::{Parser, ValueEnum};
+use serde::Deserialize;
 use std::{net::SocketAddr, path::PathBuf};
 
 #[derive(Debug, Parser, Clone)]
 #[command(name = "ccxt-flux-sidecar")]
 #[command(about = "Local market-data sidecar for Python and TypeScript apps.")]
 pub struct Cli {
+    #[arg(long)]
+    pub config: Option<PathBuf>,
     #[arg(long, default_value = "127.0.0.1:9001")]
     pub listen: SocketAddr,
     #[arg(long)]
     pub stream: Vec<String>,
+    #[arg(long)]
+    pub output: Vec<String>,
     #[arg(long, default_value = "BTCUSDT")]
     pub symbol: String,
     #[arg(long, default_value_t = 50)]
@@ -97,6 +105,30 @@ pub struct StreamConfig {
     pub testnet: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct ResolvedConfig {
+    pub listen: SocketAddr,
+    pub stream_configs: Vec<StreamConfig>,
+    pub outputs: Vec<OutputConfig>,
+    pub json_logs: bool,
+    pub prometheus_listen: Option<SocketAddr>,
+    pub capture_file: Option<PathBuf>,
+    pub reconnect_delay_ms: u64,
+    pub reconnect_max_delay_ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct FileConfig {
+    listen: Option<SocketAddr>,
+    streams: Vec<String>,
+    outputs: Option<Vec<String>>,
+    json_logs: Option<bool>,
+    prometheus_listen: Option<SocketAddr>,
+    capture_file: Option<PathBuf>,
+    reconnect_delay_ms: Option<u64>,
+    reconnect_max_delay_ms: Option<u64>,
+}
+
 impl StreamConfig {
     pub fn descriptor(&self) -> StreamDescriptor {
         StreamDescriptor {
@@ -113,6 +145,23 @@ impl StreamConfig {
 }
 
 impl Cli {
+    pub fn resolve(&self) -> Result<ResolvedConfig, String> {
+        if let Some(path) = &self.config {
+            return load_file_config(path);
+        }
+
+        Ok(ResolvedConfig {
+            listen: self.listen,
+            stream_configs: self.stream_configs()?,
+            outputs: parse_output_specs(&self.output)?,
+            json_logs: self.json_logs,
+            prometheus_listen: self.prometheus_listen,
+            capture_file: self.capture_file.clone(),
+            reconnect_delay_ms: self.reconnect_delay_ms,
+            reconnect_max_delay_ms: self.reconnect_max_delay_ms,
+        })
+    }
+
     pub fn stream_configs(&self) -> Result<Vec<StreamConfig>, String> {
         let configs = if self.stream.is_empty() {
             vec![legacy_default_stream(self)]
@@ -136,6 +185,40 @@ impl Cli {
 
         Ok(configs)
     }
+}
+
+fn load_file_config(path: &PathBuf) -> Result<ResolvedConfig, String> {
+    let body = std::fs::read_to_string(path)
+        .map_err(|error| format!("read config {}: {error}", path.display()))?;
+    let config: FileConfig = serde_yaml::from_str(&body)
+        .map_err(|error| format!("parse config {}: {error}", path.display()))?;
+    if config.streams.is_empty() {
+        return Err(format!(
+            "config {} must define at least one stream",
+            path.display()
+        ));
+    }
+
+    Ok(ResolvedConfig {
+        listen: config.listen.unwrap_or_else(default_listen_addr),
+        stream_configs: config
+            .streams
+            .iter()
+            .map(|spec| parse_stream_spec(spec, false))
+            .collect::<Result<Vec<_>, _>>()?,
+        outputs: parse_output_specs(config.outputs.as_deref().unwrap_or(&[]))?,
+        json_logs: config.json_logs.unwrap_or(false),
+        prometheus_listen: config.prometheus_listen,
+        capture_file: config.capture_file,
+        reconnect_delay_ms: config.reconnect_delay_ms.unwrap_or(1_000),
+        reconnect_max_delay_ms: config.reconnect_max_delay_ms.unwrap_or(15_000),
+    })
+}
+
+fn default_listen_addr() -> SocketAddr {
+    "127.0.0.1:9001"
+        .parse()
+        .expect("default sidecar listen address")
 }
 
 fn legacy_default_stream(cli: &Cli) -> StreamConfig {
@@ -228,6 +311,10 @@ fn normalize_id_component(value: &str) -> String {
 mod tests {
     use super::{BybitCategoryArg, Cli};
     use clap::Parser;
+    use std::{
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     #[test]
     fn parses_repeated_stream_specs() {
@@ -264,5 +351,44 @@ mod tests {
         assert_eq!(configs[0].depth, 25);
         assert_eq!(configs[0].category, BybitCategoryArg::Spot);
         assert_eq!(configs[0].id, "bybit-spot-btcusdt-orderbook-25");
+    }
+
+    #[test]
+    fn resolves_yaml_config_file() {
+        let path = unique_config_path();
+        std::fs::write(
+            &path,
+            r#"
+listen: 127.0.0.1:9100
+json_logs: true
+reconnect_delay_ms: 250
+reconnect_max_delay_ms: 2500
+streams:
+  - bybit:spot:BTCUSDT:orderbook:50
+outputs:
+  - unix:///tmp/ccxt-flux-sidecar-test.sock
+"#,
+        )
+        .expect("write config");
+
+        let cli = Cli::parse_from(["ccxt-flux-sidecar", "--config", path.to_str().unwrap()]);
+        let resolved = cli.resolve().expect("resolved config");
+
+        assert_eq!(resolved.listen.to_string(), "127.0.0.1:9100");
+        assert_eq!(resolved.stream_configs.len(), 1);
+        assert_eq!(resolved.outputs.len(), 1);
+        assert!(resolved.json_logs);
+        assert_eq!(resolved.reconnect_delay_ms, 250);
+        assert_eq!(resolved.reconnect_max_delay_ms, 2500);
+
+        let _ = std::fs::remove_file(path);
+    }
+
+    fn unique_config_path() -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("ccxt-flux-sidecar-{nanos}.yaml"))
     }
 }
