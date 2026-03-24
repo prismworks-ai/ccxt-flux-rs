@@ -1,8 +1,8 @@
 use ccxt_flux_core::{
     AdapterError, BTreeOrderBookProjector, BookSyncState, CapturedPayload, ExchangeAdapter,
     ExchangeCapabilities, HydrationConfig, HydrationDecision, HydrationMode, HydrationOutcome,
-    MarketEvent, OrderBook, OrderBookHydrator, OrderBookLevel, PayloadSource, StreamSubscription,
-    SubscriptionRequest, Ticker, Trade, WebSocketConfig,
+    Kline, Liquidation, MarketEvent, OrderBook, OrderBookHydrator, OrderBookLevel, PayloadSource,
+    StreamSubscription, SubscriptionRequest, Ticker, Trade, WebSocketConfig,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -160,7 +160,10 @@ where
                     let outcome = match event {
                         MarketEvent::OrderBookSnapshot(book) => hydrator.ingest_snapshot(book)?,
                         MarketEvent::OrderBookDelta(book) => hydrator.ingest_delta(book)?,
-                        MarketEvent::Ticker(_) | MarketEvent::Trade(_) => continue,
+                        MarketEvent::Ticker(_)
+                        | MarketEvent::Trade(_)
+                        | MarketEvent::Kline(_)
+                        | MarketEvent::Liquidation(_) => continue,
                     };
                     decisions.push(outcome.decision);
                 }
@@ -316,6 +319,10 @@ fn assert_market_event_invariants(exchange_id: &str, case_name: &str, event: &Ma
     match event {
         MarketEvent::Ticker(ticker) => assert_ticker_invariants(exchange_id, case_name, ticker),
         MarketEvent::Trade(trade) => assert_trade_invariants(exchange_id, case_name, trade),
+        MarketEvent::Kline(kline) => assert_kline_invariants(exchange_id, case_name, kline),
+        MarketEvent::Liquidation(liquidation) => {
+            assert_liquidation_invariants(exchange_id, case_name, liquidation)
+        }
         MarketEvent::OrderBookSnapshot(book) | MarketEvent::OrderBookDelta(book) => {
             assert_order_book_invariants(exchange_id, case_name, book)
         }
@@ -398,6 +405,67 @@ fn assert_order_book_invariants(exchange_id: &str, case_name: &str, book: &Order
     for level in &book.asks {
         assert_order_book_level(case_name, "asks", level);
     }
+}
+
+fn assert_kline_invariants(exchange_id: &str, case_name: &str, kline: &Kline) {
+    assert_eq!(
+        kline.exchange, exchange_id,
+        "kline exchange mismatch in `{case_name}`"
+    );
+    assert!(
+        !kline.symbol.is_empty(),
+        "kline symbol missing in `{case_name}`"
+    );
+    assert!(
+        !kline.interval.is_empty(),
+        "kline interval missing in `{case_name}`"
+    );
+    assert!(
+        kline.start_ms > 0 && kline.end_ms >= kline.start_ms,
+        "kline window invalid in `{case_name}`"
+    );
+    assert!(
+        kline.timestamp_ms > 0,
+        "kline timestamp missing in `{case_name}`"
+    );
+    assert!(
+        kline.open > Decimal::ZERO
+            && kline.close > Decimal::ZERO
+            && kline.high > Decimal::ZERO
+            && kline.low > Decimal::ZERO,
+        "kline prices must be positive in `{case_name}`"
+    );
+    assert!(
+        kline.volume >= Decimal::ZERO && kline.turnover >= Decimal::ZERO,
+        "kline volumes must be non-negative in `{case_name}`"
+    );
+}
+
+fn assert_liquidation_invariants(exchange_id: &str, case_name: &str, liquidation: &Liquidation) {
+    assert_eq!(
+        liquidation.exchange, exchange_id,
+        "liquidation exchange mismatch in `{case_name}`"
+    );
+    assert!(
+        !liquidation.symbol.is_empty(),
+        "liquidation symbol missing in `{case_name}`"
+    );
+    assert!(
+        liquidation.timestamp_ms > 0,
+        "liquidation timestamp missing in `{case_name}`"
+    );
+    assert!(
+        !liquidation.side.is_empty(),
+        "liquidation side missing in `{case_name}`"
+    );
+    assert!(
+        liquidation.size > Decimal::ZERO,
+        "liquidation size must be positive in `{case_name}`"
+    );
+    assert!(
+        liquidation.bankruptcy_price > Decimal::ZERO,
+        "liquidation bankruptcy price must be positive in `{case_name}`"
+    );
 }
 
 fn assert_order_book_level(case_name: &str, side: &str, level: &OrderBookLevel) {

@@ -502,7 +502,10 @@ where
                     );
                     outcomes.push(outcome)
                 }
-                MarketEvent::Ticker(_) | MarketEvent::Trade(_) => {}
+                MarketEvent::Ticker(_)
+                | MarketEvent::Trade(_)
+                | MarketEvent::Kline(_)
+                | MarketEvent::Liquidation(_) => {}
             }
         }
 
@@ -1039,6 +1042,12 @@ mod tests {
                         }
                         StreamChannel::Trade => format!("trade.{}", item.market.exchange_symbol),
                         StreamChannel::Ticker => format!("ticker.{}", item.market.exchange_symbol),
+                        StreamChannel::Kline { ref interval } => {
+                            format!("kline.{interval}.{}", item.market.exchange_symbol)
+                        }
+                        StreamChannel::AllLiquidation => {
+                            format!("allLiquidation.{}", item.market.exchange_symbol)
+                        }
                     })
                     .collect(),
             })
@@ -1055,6 +1064,35 @@ mod tests {
                     last: Some(Decimal::from_str_exact("100.0").unwrap()),
                     base_volume: None,
                     quote_volume: None,
+                })]);
+            }
+
+            if message == "kline" {
+                return Ok(vec![MarketEvent::Kline(crate::Kline {
+                    exchange: "test".to_string(),
+                    symbol: "BTCUSDT".to_string(),
+                    interval: "5".to_string(),
+                    start_ms: 1,
+                    end_ms: 2,
+                    timestamp_ms: 3,
+                    open: Decimal::from_str_exact("100.0").unwrap(),
+                    close: Decimal::from_str_exact("101.0").unwrap(),
+                    high: Decimal::from_str_exact("102.0").unwrap(),
+                    low: Decimal::from_str_exact("99.0").unwrap(),
+                    volume: Decimal::from_str_exact("1.5").unwrap(),
+                    turnover: Decimal::from_str_exact("150.0").unwrap(),
+                    confirm: false,
+                })]);
+            }
+
+            if message == "liquidation" {
+                return Ok(vec![MarketEvent::Liquidation(crate::Liquidation {
+                    exchange: "test".to_string(),
+                    symbol: "BTCUSDT".to_string(),
+                    timestamp_ms: 1,
+                    side: "Buy".to_string(),
+                    size: Decimal::from_str_exact("2.0").unwrap(),
+                    bankruptcy_price: Decimal::from_str_exact("95.0").unwrap(),
                 })]);
             }
 

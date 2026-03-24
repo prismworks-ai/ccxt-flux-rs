@@ -1,23 +1,39 @@
 import EventSource from "eventsource";
 import type {
+  KlineEnvelope,
+  LiquidationEnvelope,
   OrderBookEnvelope,
   ServiceHealthResponse,
+  StreamEnvelope,
   StreamHealthResponse,
   StreamListResponse,
+  TickerEnvelope,
+  TradeEnvelope,
+  WarningEvent,
 } from "./types.js";
 
 export type {
   BookSyncState,
   EngineHealth,
+  Kline,
+  KlineEnvelope,
+  Liquidation,
+  LiquidationEnvelope,
   OrderBook,
   OrderBookEnvelope,
   OrderBookLevel,
   SequenceWindow,
   ServiceHealthResponse,
   StreamDescriptor,
+  StreamEnvelope,
   StreamHealthResponse,
   StreamHealthSummary,
   StreamListResponse,
+  Ticker,
+  TickerEnvelope,
+  Trade,
+  TradeEnvelope,
+  WarningEvent,
 } from "./types.js";
 
 export class SidecarClient {
@@ -39,9 +55,93 @@ export class SidecarClient {
     return this.getJson<OrderBookEnvelope>(`/v1alpha1/streams/${streamId}/current`);
   }
 
+  async currentStream(streamId: string): Promise<StreamEnvelope> {
+    return this.getJson<StreamEnvelope>(`/v1alpha1/streams/${streamId}/current`);
+  }
+
   streamOrderbooks(
     streamId: string,
-    onEvent: (event: OrderBookEnvelope | { event: "warning"; skipped: number; message: string; schema_version: string }) => void,
+    onEvent: (event: OrderBookEnvelope | WarningEvent) => void,
+  ): EventSource {
+    return this.streamEvents(streamId, (event) => {
+      if (isWarningEvent(event)) {
+        onEvent(event);
+        return;
+      }
+
+      if (isOrderBookEnvelope(event)) {
+        onEvent(event);
+      }
+    });
+  }
+
+  streamTrades(
+    streamId: string,
+    onEvent: (event: TradeEnvelope | WarningEvent) => void,
+  ): EventSource {
+    return this.streamEvents(streamId, (event) => {
+      if (isWarningEvent(event)) {
+        onEvent(event);
+        return;
+      }
+
+      if (isTradeEnvelope(event)) {
+        onEvent(event);
+      }
+    });
+  }
+
+  streamTickers(
+    streamId: string,
+    onEvent: (event: TickerEnvelope | WarningEvent) => void,
+  ): EventSource {
+    return this.streamEvents(streamId, (event) => {
+      if (isWarningEvent(event)) {
+        onEvent(event);
+        return;
+      }
+
+      if (isTickerEnvelope(event)) {
+        onEvent(event);
+      }
+    });
+  }
+
+  streamKlines(
+    streamId: string,
+    onEvent: (event: KlineEnvelope | WarningEvent) => void,
+  ): EventSource {
+    return this.streamEvents(streamId, (event) => {
+      if (isWarningEvent(event)) {
+        onEvent(event);
+        return;
+      }
+
+      if (isKlineEnvelope(event)) {
+        onEvent(event);
+      }
+    });
+  }
+
+  streamLiquidations(
+    streamId: string,
+    onEvent: (event: LiquidationEnvelope | WarningEvent) => void,
+  ): EventSource {
+    return this.streamEvents(streamId, (event) => {
+      if (isWarningEvent(event)) {
+        onEvent(event);
+        return;
+      }
+
+      if (isLiquidationEnvelope(event)) {
+        onEvent(event);
+      }
+    });
+  }
+
+  streamEvents(
+    streamId: string,
+    onEvent: (event: StreamEnvelope | WarningEvent) => void,
   ): EventSource {
     const source = new EventSource(
       `${this.baseUrl}/v1alpha1/streams/${streamId}/sse`,
@@ -53,8 +153,20 @@ export class SidecarClient {
     source.addEventListener("update", (message: MessageEvent) => {
       onEvent(JSON.parse(message.data) as OrderBookEnvelope);
     });
+    source.addEventListener("trade", (message: MessageEvent) => {
+      onEvent(JSON.parse(message.data) as TradeEnvelope);
+    });
+    source.addEventListener("ticker", (message: MessageEvent) => {
+      onEvent(JSON.parse(message.data) as TickerEnvelope);
+    });
+    source.addEventListener("kline", (message: MessageEvent) => {
+      onEvent(JSON.parse(message.data) as KlineEnvelope);
+    });
+    source.addEventListener("allLiquidation", (message: MessageEvent) => {
+      onEvent(JSON.parse(message.data) as LiquidationEnvelope);
+    });
     source.addEventListener("warning", (message: MessageEvent) => {
-      onEvent(JSON.parse(message.data) as { event: "warning"; skipped: number; message: string; schema_version: string });
+      onEvent(JSON.parse(message.data) as WarningEvent);
     });
 
     return source;
@@ -67,4 +179,32 @@ export class SidecarClient {
     }
     return response.json() as Promise<T>;
   }
+}
+
+function isOrderBookEnvelope(event: StreamEnvelope): event is OrderBookEnvelope {
+  return "book" in event;
+}
+
+function isTradeEnvelope(event: StreamEnvelope): event is TradeEnvelope {
+  return "trade" in event;
+}
+
+function isTickerEnvelope(event: StreamEnvelope): event is TickerEnvelope {
+  return "ticker" in event;
+}
+
+function isKlineEnvelope(event: StreamEnvelope): event is KlineEnvelope {
+  return "kline" in event;
+}
+
+function isLiquidationEnvelope(
+  event: StreamEnvelope,
+): event is LiquidationEnvelope {
+  return "liquidation" in event;
+}
+
+function isWarningEvent(
+  event: StreamEnvelope | WarningEvent,
+): event is WarningEvent {
+  return event.event === "warning";
 }

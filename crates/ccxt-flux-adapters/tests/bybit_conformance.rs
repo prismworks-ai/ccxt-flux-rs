@@ -37,6 +37,16 @@ fn bybit_public_adapter_satisfies_conformance_contract() {
                         supports_delta_messages: true,
                     },
                     ChannelCapability {
+                        channel: "kline".to_string(),
+                        supports_snapshot_messages: true,
+                        supports_delta_messages: false,
+                    },
+                    ChannelCapability {
+                        channel: "allLiquidation".to_string(),
+                        supports_snapshot_messages: true,
+                        supports_delta_messages: false,
+                    },
+                    ChannelCapability {
                         channel: "orderbook".to_string(),
                         supports_snapshot_messages: true,
                         supports_delta_messages: true,
@@ -58,6 +68,8 @@ fn bybit_public_adapter_satisfies_conformance_contract() {
                     subscriptions: vec![
                         StreamSubscription::trade("BTCUSDT"),
                         StreamSubscription::ticker("BTCUSDT"),
+                        StreamSubscription::kline("BTCUSDT", "5"),
+                        StreamSubscription::all_liquidation("BTCUSDT"),
                         StreamSubscription::order_book("BTCUSDT", 50),
                     ],
                     expected: SubscriptionRequestExpectation::Success(SubscriptionRequest {
@@ -65,6 +77,8 @@ fn bybit_public_adapter_satisfies_conformance_contract() {
                         args: vec![
                             "publicTrade.BTCUSDT".to_string(),
                             "tickers.BTCUSDT".to_string(),
+                            "kline.5.BTCUSDT".to_string(),
+                            "allLiquidation.BTCUSDT".to_string(),
                             "orderbook.50.BTCUSDT".to_string(),
                         ],
                     }),
@@ -94,6 +108,20 @@ fn bybit_public_adapter_satisfies_conformance_contract() {
                 SnapshotExpectation {
                     name: "ticker snapshots stay stateless",
                     subscription: StreamSubscription::ticker("BTCUSDT"),
+                    expected_supported: false,
+                    expected_path: None,
+                    expected_hydration: HydrationMode::Stateless,
+                },
+                SnapshotExpectation {
+                    name: "kline streams stay stateless",
+                    subscription: StreamSubscription::kline("BTCUSDT", "5"),
+                    expected_supported: false,
+                    expected_path: None,
+                    expected_hydration: HydrationMode::Stateless,
+                },
+                SnapshotExpectation {
+                    name: "all liquidation streams stay stateless",
+                    subscription: StreamSubscription::all_liquidation("BTCUSDT"),
                     expected_supported: false,
                     expected_path: None,
                     expected_hydration: HydrationMode::Stateless,
@@ -136,6 +164,59 @@ fn bybit_public_adapter_satisfies_conformance_contract() {
                         last: Some(decimal("66666.60")),
                         base_volume: Some(decimal("73191.3870")),
                         quote_volume: Some(decimal("4936790807.6521")),
+                    })],
+                },
+                ParseSuccessCase {
+                    name: "kline snapshot normalizes into a kline event",
+                    payload: r#"{
+                        "topic":"kline.5.BTCUSDT",
+                        "type":"snapshot",
+                        "ts":1672304486000,
+                        "data":[{
+                            "start":1672304400000,
+                            "end":1672304699999,
+                            "interval":"5",
+                            "open":"16550.00",
+                            "close":"16578.50",
+                            "high":"16590.00",
+                            "low":"16540.00",
+                            "volume":"12.345",
+                            "turnover":"204321.12",
+                            "confirm":false,
+                            "timestamp":1672304486865
+                        }]
+                    }"#,
+                    expected_events: vec![MarketEvent::Kline(ccxt_flux_core::Kline {
+                        exchange: "bybit".to_string(),
+                        symbol: "BTCUSDT".to_string(),
+                        interval: "5".to_string(),
+                        start_ms: 1672304400000,
+                        end_ms: 1672304699999,
+                        timestamp_ms: 1672304486865,
+                        open: decimal("16550.00"),
+                        close: decimal("16578.50"),
+                        high: decimal("16590.00"),
+                        low: decimal("16540.00"),
+                        volume: decimal("12.345"),
+                        turnover: decimal("204321.12"),
+                        confirm: false,
+                    })],
+                },
+                ParseSuccessCase {
+                    name: "all liquidation snapshot normalizes into a liquidation event",
+                    payload: r#"{
+                        "topic":"allLiquidation.BTCUSDT",
+                        "type":"snapshot",
+                        "ts":1672304486868,
+                        "data":[{"T":1672304486865,"s":"BTCUSDT","S":"Buy","v":"0.001","p":"16578.50"}]
+                    }"#,
+                    expected_events: vec![MarketEvent::Liquidation(ccxt_flux_core::Liquidation {
+                        exchange: "bybit".to_string(),
+                        symbol: "BTCUSDT".to_string(),
+                        timestamp_ms: 1672304486865,
+                        side: "Buy".to_string(),
+                        size: decimal("0.001"),
+                        bankruptcy_price: decimal("16578.50"),
                     })],
                 },
                 ParseSuccessCase {
@@ -254,6 +335,28 @@ fn bybit_public_adapter_satisfies_conformance_contract() {
                     }"#,
                     expected_error_kind: ExpectedAdapterErrorKind::InvalidMessage,
                     expected_message_substring: Some("topic symbol mismatch"),
+                },
+                ParseFailureCase {
+                    name: "kline interval mismatch is rejected",
+                    payload: r#"{
+                        "topic":"kline.5.BTCUSDT",
+                        "type":"snapshot",
+                        "data":[{
+                            "start":1672304400000,
+                            "end":1672304699999,
+                            "interval":"1",
+                            "open":"16550.00",
+                            "close":"16578.50",
+                            "high":"16590.00",
+                            "low":"16540.00",
+                            "volume":"12.345",
+                            "turnover":"204321.12",
+                            "confirm":false,
+                            "timestamp":1672304486865
+                        }]
+                    }"#,
+                    expected_error_kind: ExpectedAdapterErrorKind::InvalidMessage,
+                    expected_message_substring: Some("kline interval mismatch"),
                 },
                 ParseFailureCase {
                     name: "unsorted snapshot bids are rejected",

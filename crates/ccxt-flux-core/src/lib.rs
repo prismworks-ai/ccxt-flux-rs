@@ -22,7 +22,7 @@ pub use hydration::{
     OrderBookHydrator,
 };
 pub use market::{MarketRef, MarketType};
-pub use model::{MarketEvent, OrderBook, OrderBookLevel, Ticker, Trade};
+pub use model::{Kline, Liquidation, MarketEvent, OrderBook, OrderBookLevel, Ticker, Trade};
 pub use payload::{CapturedPayload, JsonlPayloadCapture, PayloadSource};
 pub use runtime::{
     AsyncMarketDataEngine, EngineHealth, EnginePhase, HttpOrderBookSnapshotClient,

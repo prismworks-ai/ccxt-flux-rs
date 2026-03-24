@@ -1,4 +1,4 @@
-use crate::api::OrderBookEnvelope;
+use crate::api::StreamEnvelope;
 use redis::aio::MultiplexedConnection;
 use std::{
     fs,
@@ -86,7 +86,7 @@ impl OutputSink {
         }
     }
 
-    pub async fn publish(&self, envelope: &OrderBookEnvelope) -> Result<(), String> {
+    pub async fn publish(&self, envelope: &StreamEnvelope) -> Result<(), String> {
         match self {
             Self::Redis(output) => output.publish(envelope).await,
             Self::Unix(output) => output.publish(envelope).await,
@@ -109,7 +109,7 @@ impl RedisStreamOutput {
         }
     }
 
-    async fn publish(&self, envelope: &OrderBookEnvelope) -> Result<(), String> {
+    async fn publish(&self, envelope: &StreamEnvelope) -> Result<(), String> {
         let payload = serde_json::to_string(envelope)
             .map_err(|error| format!("serialize output: {error}"))?;
         let mut connection = self.connection.lock().await;
@@ -127,9 +127,9 @@ impl RedisStreamOutput {
             .arg(&self.stream)
             .arg("*")
             .arg("stream_id")
-            .arg(&envelope.stream.id)
+            .arg(&envelope.stream().id)
             .arg("event")
-            .arg(&envelope.event)
+            .arg(envelope.event_name())
             .arg("payload")
             .arg(&payload)
             .query_async::<String>(connection.as_mut().expect("redis connection"))
@@ -158,7 +158,7 @@ impl UnixSocketOutput {
         Ok(Self { events })
     }
 
-    async fn publish(&self, envelope: &OrderBookEnvelope) -> Result<(), String> {
+    async fn publish(&self, envelope: &StreamEnvelope) -> Result<(), String> {
         let payload = serde_json::to_string(envelope)
             .map_err(|error| format!("serialize output: {error}"))?;
         let _ = self.events.send(payload);
@@ -222,7 +222,7 @@ async fn forward_unix_socket_client(
 #[cfg(test)]
 mod tests {
     use super::{OutputConfig, OutputSink, parse_output_specs};
-    use crate::api::{OrderBookEnvelope, SCHEMA_VERSION, StreamDescriptor};
+    use crate::api::{OrderBookEnvelope, SCHEMA_VERSION, StreamDescriptor, StreamEnvelope};
     use ccxt_flux_core::{
         BookSyncState, EngineHealth, HydrationDecision, MarketType, OrderBook, OrderBookLevel,
         SequenceWindow, SyncStatus,
@@ -294,8 +294,8 @@ mod tests {
         std::env::temp_dir().join(format!("ccxt-flux-sidecar-{nanos}.sock"))
     }
 
-    fn sample_envelope() -> OrderBookEnvelope {
-        OrderBookEnvelope {
+    fn sample_envelope() -> StreamEnvelope {
+        StreamEnvelope::OrderBook(OrderBookEnvelope {
             schema_version: SCHEMA_VERSION,
             event: "update".to_string(),
             recovery_mode: "steady_state".to_string(),
@@ -305,7 +305,7 @@ mod tests {
                 exchange: "bybit".to_string(),
                 channel: "orderbook".to_string(),
                 symbol: "BTCUSDT".to_string(),
-                depth: 50,
+                channel_parameter: Some("50".to_string()),
                 category: "spot".to_string(),
                 market_type: Some(MarketType::Spot),
                 testnet: false,
@@ -335,6 +335,6 @@ mod tests {
                     amount: Decimal::from_str_exact("1.0").unwrap(),
                 }],
             },
-        }
+        })
     }
 }

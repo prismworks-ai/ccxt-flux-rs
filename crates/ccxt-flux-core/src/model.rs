@@ -25,6 +25,33 @@ pub struct Trade {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Kline {
+    pub exchange: String,
+    pub symbol: String,
+    pub interval: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub timestamp_ms: i64,
+    pub open: Decimal,
+    pub close: Decimal,
+    pub high: Decimal,
+    pub low: Decimal,
+    pub volume: Decimal,
+    pub turnover: Decimal,
+    pub confirm: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Liquidation {
+    pub exchange: String,
+    pub symbol: String,
+    pub timestamp_ms: i64,
+    pub side: String,
+    pub size: Decimal,
+    pub bankruptcy_price: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct OrderBookLevel {
     pub price: Decimal,
     pub amount: Decimal,
@@ -94,6 +121,8 @@ impl OrderBook {
 pub enum MarketEvent {
     Ticker(Ticker),
     Trade(Trade),
+    Kline(Kline),
+    Liquidation(Liquidation),
     OrderBookSnapshot(OrderBook),
     OrderBookDelta(OrderBook),
 }

@@ -120,6 +120,8 @@ The public event boundary is still:
 
 - `Ticker`
 - `Trade`
+- `Kline`
+- `Liquidation`
 - `OrderBook`
 - `MarketEvent`
 
@@ -189,8 +191,7 @@ The current sidecar foundation includes:
 
 - a versioned `v1alpha1` schema
 - a stream registry instead of one hardcoded stream per process
-- per-stream SSE and current-book endpoints
-- compatibility aliases for the original single-stream Bybit routes
+- per-stream SSE and current-event endpoints
 - thin published clients for Python and TypeScript
 
 That split is important for scaling to many exchanges. New adapters should extend the engine contracts first, then be surfaced through the sidecar registry, not by hardcoding new endpoints directly into the binary.
@@ -205,7 +206,7 @@ For the first exchange, Bybit, the project now has:
 - structured tracing and metrics instrumentation
 - ignored live integration tests for bootstrap, reconnect, and resync flows
 
-What it does not yet have is the full exchange-specific correctness envelope that would justify calling it broadly production-grade for CCXT users. The remaining correctness work is narrower now: deeper Bybit exchange semantics beyond the current order-book and control-frame rules, plus longer failure-injection coverage. That work should still come before adding more adapters.
+What it does not yet have is the full exchange-specific correctness envelope that would justify calling it broadly production-grade for CCXT users. The remaining correctness work is narrower now: deeper Bybit exchange semantics beyond the current order-book, stateless market-data, and control-frame rules, plus longer failure-injection coverage. That work should still come before adding more adapters.
 
 The first shared adapter conformance layer now lives in `ccxt-flux-testing`, with Bybit consuming it from an integration test. That gives new adapters a baseline contract for capabilities, transport config, subscription mapping, snapshot behavior, and parser outcomes before any exchange-specific live testing is added.
 
