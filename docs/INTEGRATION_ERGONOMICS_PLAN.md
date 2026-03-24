@@ -12,7 +12,7 @@ Reduce downstream integration cost for both embedded Rust users and non-Rust con
 2. Batteries-included Bybit constructors and concrete aliases for the common embedded path.
 3. A `ccxt_flux_core::prelude` plus trait re-exports to remove cryptic "method not found" errors.
 4. Numeric helpers on `OrderBook` and `OrderBookLevel` for analytics-oriented consumers.
-5. A stronger sidecar binary surface with YAML configuration and non-HTTP output sinks.
+5. A stronger sidecar binary surface with YAML configuration, non-HTTP output sinks, and multi-channel stream support.
 6. Documentation and regression tests that keep the ergonomic layer aligned with the correctness layer.
 
 ## Assumptions
@@ -94,7 +94,26 @@ Verification:
 
 Status: completed
 
-### 5. Documentation and rollout notes
+### 5. Sidecar stateless stream support
+
+Deliverables:
+
+- add `trade` and `ticker` support to sidecar stream specs
+- add `kline` and `allLiquidation` support to sidecar stream specs
+- add a stateless sidecar runner with internal reconnect handling
+- generalize sidecar envelopes, registry storage, and output sinks beyond order books
+- keep `/v1alpha1/streams/{stream_id}/current` and `/sse` generic across channel types
+- widen Python and TypeScript package clients with generic and per-channel stream helpers
+
+Verification:
+
+- CLI and YAML config accept `bybit:<category>:<symbol>:trade`, `...:ticker`, `...:kline:<interval>`, and `...:allLiquidation`
+- sidecar publishes trade, ticker, kline, and allLiquidation envelopes to generic current and SSE routes
+- package examples use published crates and clients to consume the supported channels
+
+Status: completed
+
+### 6. Documentation and rollout notes
 
 Deliverables:
 

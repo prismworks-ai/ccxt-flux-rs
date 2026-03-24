@@ -83,12 +83,20 @@ impl ExchangeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamKind {
     OrderBook,
+    Trade,
+    Ticker,
+    Kline,
+    AllLiquidation,
 }
 
 impl StreamKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::OrderBook => "orderbook",
+            Self::Trade => "trade",
+            Self::Ticker => "ticker",
+            Self::Kline => "kline",
+            Self::AllLiquidation => "allLiquidation",
         }
     }
 }
@@ -99,7 +107,7 @@ pub struct StreamConfig {
     pub exchange: ExchangeKind,
     pub channel: StreamKind,
     pub symbol: String,
-    pub depth: u16,
+    pub channel_parameter: Option<String>,
     pub category: BybitCategoryArg,
     pub market_type: Option<MarketType>,
     pub testnet: bool,
@@ -136,7 +144,7 @@ impl StreamConfig {
             exchange: self.exchange.as_str().to_string(),
             channel: self.channel.as_str().to_string(),
             symbol: self.symbol.clone(),
-            depth: self.depth,
+            channel_parameter: self.channel_parameter.clone(),
             category: self.category.as_str().to_string(),
             market_type: self.market_type,
             testnet: self.testnet,
@@ -227,16 +235,16 @@ fn legacy_default_stream(cli: &Cli) -> StreamConfig {
         cli.category,
         cli.symbol.clone(),
         StreamKind::OrderBook,
-        cli.depth,
+        Some(cli.depth.to_string()),
         cli.testnet,
     )
 }
 
 fn parse_stream_spec(spec: &str, testnet: bool) -> Result<StreamConfig, String> {
     let parts: Vec<&str> = spec.split(':').collect();
-    if parts.len() != 5 {
+    if !(parts.len() == 4 || parts.len() == 5) {
         return Err(format!(
-            "invalid --stream spec `{spec}`; expected exchange:category:symbol:channel:depth"
+            "invalid --stream spec `{spec}`; expected exchange:category:symbol:channel[:parameter]"
         ));
     }
 
@@ -257,14 +265,45 @@ fn parse_stream_spec(spec: &str, testnet: bool) -> Result<StreamConfig, String> 
     }
     let channel = match parts[3] {
         "orderbook" => StreamKind::OrderBook,
+        "trade" => StreamKind::Trade,
+        "ticker" => StreamKind::Ticker,
+        "kline" => StreamKind::Kline,
+        "allLiquidation" => StreamKind::AllLiquidation,
         other => return Err(format!("unsupported channel in --stream: {other}")),
     };
-    let depth = parts[4]
-        .parse::<u16>()
-        .map_err(|err| format!("invalid stream depth `{}`: {err}", parts[4]))?;
+    let parameter = match channel {
+        StreamKind::OrderBook => {
+            let raw = parts
+                .get(4)
+                .ok_or_else(|| "orderbook streams require a depth parameter".to_string())?;
+            let depth = raw
+                .parse::<u16>()
+                .map_err(|err| format!("invalid orderbook depth `{raw}`: {err}"))?;
+            if depth == 0 {
+                return Err("orderbook streams require depth > 0".to_string());
+            }
+            Some(depth.to_string())
+        }
+        StreamKind::Kline => {
+            let raw = parts
+                .get(4)
+                .ok_or_else(|| "kline streams require an interval parameter".to_string())?;
+            validate_kline_interval(raw)?;
+            Some(raw.to_string())
+        }
+        StreamKind::Trade | StreamKind::Ticker | StreamKind::AllLiquidation => {
+            if parts.get(4).is_some() {
+                return Err(format!(
+                    "{} streams do not take a parameter",
+                    channel.as_str()
+                ));
+            }
+            None
+        }
+    };
 
     Ok(build_stream_config(
-        exchange, category, symbol, channel, depth, testnet,
+        exchange, category, symbol, channel, parameter, testnet,
     ))
 }
 
@@ -273,26 +312,40 @@ fn build_stream_config(
     category: BybitCategoryArg,
     symbol: String,
     channel: StreamKind,
-    depth: u16,
+    channel_parameter: Option<String>,
     testnet: bool,
 ) -> StreamConfig {
-    let id = format!(
-        "{}-{}-{}-{}-{}",
+    let mut id = format!(
+        "{}-{}-{}-{}",
         exchange.as_str(),
         category.as_str(),
         normalize_id_component(&symbol),
-        channel.as_str(),
-        depth
+        normalize_id_component(channel.as_str())
     );
+    if let Some(parameter) = &channel_parameter {
+        id.push('-');
+        id.push_str(&normalize_id_component(parameter));
+    }
     StreamConfig {
         id,
         exchange,
         channel,
         symbol,
-        depth,
+        channel_parameter,
         category,
         market_type: Some(category.market_type()),
         testnet,
+    }
+}
+
+fn validate_kline_interval(interval: &str) -> Result<(), String> {
+    const INTERVALS: &[&str] = &[
+        "1", "3", "5", "15", "30", "60", "120", "240", "360", "720", "D", "W", "M",
+    ];
+    if INTERVALS.contains(&interval) {
+        Ok(())
+    } else {
+        Err(format!("unsupported kline interval `{interval}`"))
     }
 }
 
@@ -309,7 +362,7 @@ fn normalize_id_component(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{BybitCategoryArg, Cli};
+    use super::{BybitCategoryArg, Cli, StreamKind};
     use clap::Parser;
     use std::{
         path::PathBuf,
@@ -323,15 +376,29 @@ mod tests {
             "--stream",
             "bybit:spot:BTCUSDT:orderbook:50",
             "--stream",
-            "bybit:linear:ETHUSDT:orderbook:200",
+            "bybit:linear:ETHUSDT:trade",
+            "--stream",
+            "bybit:linear:ETHUSDT:ticker",
+            "--stream",
+            "bybit:linear:ETHUSDT:kline:5",
+            "--stream",
+            "bybit:linear:ETHUSDT:allLiquidation",
             "--testnet",
         ]);
 
         let configs = cli.stream_configs().expect("stream configs");
-        assert_eq!(configs.len(), 2);
+        assert_eq!(configs.len(), 5);
         assert_eq!(configs[0].id, "bybit-spot-btcusdt-orderbook-50");
-        assert_eq!(configs[1].id, "bybit-linear-ethusdt-orderbook-200");
-        assert!(configs[1].testnet);
+        assert_eq!(configs[1].id, "bybit-linear-ethusdt-trade");
+        assert_eq!(configs[1].channel, StreamKind::Trade);
+        assert_eq!(configs[2].id, "bybit-linear-ethusdt-ticker");
+        assert_eq!(configs[2].channel, StreamKind::Ticker);
+        assert_eq!(configs[3].id, "bybit-linear-ethusdt-kline-5");
+        assert_eq!(configs[3].channel, StreamKind::Kline);
+        assert_eq!(configs[3].channel_parameter.as_deref(), Some("5"));
+        assert_eq!(configs[4].id, "bybit-linear-ethusdt-allliquidation");
+        assert_eq!(configs[4].channel, StreamKind::AllLiquidation);
+        assert!(configs[4].testnet);
     }
 
     #[test]
@@ -348,7 +415,7 @@ mod tests {
 
         let configs = cli.stream_configs().expect("stream configs");
         assert_eq!(configs.len(), 1);
-        assert_eq!(configs[0].depth, 25);
+        assert_eq!(configs[0].channel_parameter.as_deref(), Some("25"));
         assert_eq!(configs[0].category, BybitCategoryArg::Spot);
         assert_eq!(configs[0].id, "bybit-spot-btcusdt-orderbook-25");
     }
@@ -365,6 +432,10 @@ reconnect_delay_ms: 250
 reconnect_max_delay_ms: 2500
 streams:
   - bybit:spot:BTCUSDT:orderbook:50
+  - bybit:spot:BTCUSDT:trade
+  - bybit:spot:BTCUSDT:ticker
+  - bybit:spot:BTCUSDT:kline:5
+  - bybit:linear:BTCUSDT:allLiquidation
 outputs:
   - unix:///tmp/ccxt-flux-sidecar-test.sock
 "#,
@@ -375,13 +446,53 @@ outputs:
         let resolved = cli.resolve().expect("resolved config");
 
         assert_eq!(resolved.listen.to_string(), "127.0.0.1:9100");
-        assert_eq!(resolved.stream_configs.len(), 1);
+        assert_eq!(resolved.stream_configs.len(), 5);
         assert_eq!(resolved.outputs.len(), 1);
         assert!(resolved.json_logs);
         assert_eq!(resolved.reconnect_delay_ms, 250);
         assert_eq!(resolved.reconnect_max_delay_ms, 2500);
 
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_invalid_trade_parameters() {
+        let cli = Cli::parse_from([
+            "ccxt-flux-sidecar",
+            "--stream",
+            "bybit:spot:BTCUSDT:trade:50",
+        ]);
+
+        let error = cli
+            .stream_configs()
+            .expect_err("trade parameter validation");
+        assert!(error.contains("trade streams do not take a parameter"));
+    }
+
+    #[test]
+    fn rejects_invalid_ticker_parameters() {
+        let cli = Cli::parse_from([
+            "ccxt-flux-sidecar",
+            "--stream",
+            "bybit:spot:BTCUSDT:ticker:50",
+        ]);
+
+        let error = cli
+            .stream_configs()
+            .expect_err("ticker parameter validation");
+        assert!(error.contains("ticker streams do not take a parameter"));
+    }
+
+    #[test]
+    fn rejects_invalid_kline_intervals() {
+        let cli = Cli::parse_from([
+            "ccxt-flux-sidecar",
+            "--stream",
+            "bybit:spot:BTCUSDT:kline:2",
+        ]);
+
+        let error = cli.stream_configs().expect_err("kline interval validation");
+        assert!(error.contains("unsupported kline interval"));
     }
 
     fn unique_config_path() -> PathBuf {

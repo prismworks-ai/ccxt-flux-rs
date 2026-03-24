@@ -164,6 +164,8 @@ pub fn stream_channel_name(channel: &StreamChannel) -> &'static str {
     match channel {
         StreamChannel::Trade => "trade",
         StreamChannel::Ticker => "ticker",
+        StreamChannel::Kline { .. } => "kline",
+        StreamChannel::AllLiquidation => "allLiquidation",
         StreamChannel::OrderBook { .. } => "orderbook",
     }
 }

@@ -1,11 +1,11 @@
 use ccxt_flux_core::{
     AdapterDescriptor, AdapterError, AsyncMarketDataEngine, BTreeOrderBookProjector,
     ChannelCapability, ExchangeCapabilities, GapRecoveryPolicy, HeartbeatPolicy,
-    HttpOrderBookSnapshotClient, HydrationConfig, HydrationMode, HydrationPolicyProvider,
-    ManagedOrderBookStream, MarketEvent, MarketType, OrderBook, OrderBookHydrator, OrderBookLevel,
-    PublicMarketDataAdapter, ReconnectPolicy, SequencingMode, SnapshotSource, StreamChannel,
-    StreamSubscription, SubscriptionRequest, Ticker, TokioWebSocketConnection, Trade,
-    WebSocketConfig, WebSocketEndpoint,
+    HttpOrderBookSnapshotClient, HydrationConfig, HydrationMode, HydrationPolicyProvider, Kline,
+    Liquidation, ManagedOrderBookStream, MarketEvent, MarketType, OrderBook, OrderBookHydrator,
+    OrderBookLevel, PublicMarketDataAdapter, ReconnectPolicy, SequencingMode, SnapshotSource,
+    StreamChannel, StreamSubscription, SubscriptionRequest, Ticker, TokioWebSocketConnection,
+    Trade, WebSocketConfig, WebSocketEndpoint,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -162,6 +162,14 @@ impl BybitAdapter {
                 subscription.market.exchange_symbol
             )),
             StreamChannel::Ticker => Ok(format!("tickers.{}", subscription.market.exchange_symbol)),
+            StreamChannel::Kline { ref interval } => Ok(format!(
+                "kline.{interval}.{}",
+                subscription.market.exchange_symbol
+            )),
+            StreamChannel::AllLiquidation => Ok(format!(
+                "allLiquidation.{}",
+                subscription.market.exchange_symbol
+            )),
             StreamChannel::OrderBook { depth } => Ok(format!(
                 "orderbook.{depth}.{}",
                 subscription.market.exchange_symbol
@@ -348,6 +356,74 @@ impl BybitAdapter {
 
         Ok(vec![event])
     }
+
+    fn parse_kline_message(
+        &self,
+        topic: &str,
+        message: &str,
+    ) -> Result<Vec<MarketEvent>, AdapterError> {
+        let envelope: BybitKlineEnvelope = serde_json::from_str(message)
+            .map_err(|err| AdapterError::InvalidMessage(err.to_string()))?;
+        let topic = parse_kline_topic(topic)?;
+
+        envelope
+            .data
+            .into_iter()
+            .map(|kline| {
+                if kline.interval != topic.interval {
+                    return Err(AdapterError::InvalidMessage(format!(
+                        "kline interval mismatch: expected {}, got {}",
+                        topic.interval, kline.interval
+                    )));
+                }
+
+                Ok(MarketEvent::Kline(Kline {
+                    exchange: self.exchange_id().to_string(),
+                    symbol: topic.symbol.to_string(),
+                    interval: topic.interval.to_string(),
+                    start_ms: kline.start,
+                    end_ms: kline.end,
+                    timestamp_ms: kline.timestamp,
+                    open: parse_positive_decimal("kline open", &kline.open)?,
+                    close: parse_positive_decimal("kline close", &kline.close)?,
+                    high: parse_positive_decimal("kline high", &kline.high)?,
+                    low: parse_positive_decimal("kline low", &kline.low)?,
+                    volume: parse_non_negative_decimal("kline volume", &kline.volume)?,
+                    turnover: parse_non_negative_decimal("kline turnover", &kline.turnover)?,
+                    confirm: kline.confirm,
+                }))
+            })
+            .collect()
+    }
+
+    fn parse_all_liquidation_message(
+        &self,
+        topic: &str,
+        message: &str,
+    ) -> Result<Vec<MarketEvent>, AdapterError> {
+        let envelope: BybitAllLiquidationEnvelope = serde_json::from_str(message)
+            .map_err(|err| AdapterError::InvalidMessage(err.to_string()))?;
+        let expected_symbol = parse_topic_symbol(topic, "allLiquidation.")?;
+
+        envelope
+            .data
+            .into_iter()
+            .map(|entry| {
+                ensure_symbol_matches(expected_symbol, &entry.symbol)?;
+                Ok(MarketEvent::Liquidation(Liquidation {
+                    exchange: self.exchange_id().to_string(),
+                    symbol: entry.symbol,
+                    timestamp_ms: entry.timestamp_ms,
+                    side: entry.side,
+                    size: parse_positive_decimal("liquidation size", &entry.size)?,
+                    bankruptcy_price: parse_positive_decimal(
+                        "liquidation bankruptcy price",
+                        &entry.bankruptcy_price,
+                    )?,
+                }))
+            })
+            .collect()
+    }
 }
 
 pub fn default_order_book_hydrator() -> OrderBookHydrator<BTreeOrderBookProjector> {
@@ -389,6 +465,16 @@ impl AdapterDescriptor for BybitAdapter {
                     channel: "ticker".to_string(),
                     supports_snapshot_messages: true,
                     supports_delta_messages: true,
+                },
+                ChannelCapability {
+                    channel: "kline".to_string(),
+                    supports_snapshot_messages: true,
+                    supports_delta_messages: false,
+                },
+                ChannelCapability {
+                    channel: "allLiquidation".to_string(),
+                    supports_snapshot_messages: true,
+                    supports_delta_messages: false,
                 },
                 ChannelCapability {
                     channel: "orderbook".to_string(),
@@ -449,6 +535,14 @@ impl PublicMarketDataAdapter for BybitAdapter {
             return self.parse_ticker_message(topic, message);
         }
 
+        if topic.starts_with("kline.") {
+            return self.parse_kline_message(topic, message);
+        }
+
+        if topic.starts_with("allLiquidation.") {
+            return self.parse_all_liquidation_message(topic, message);
+        }
+
         if topic.starts_with("orderbook.") {
             return self.parse_orderbook_message(topic, message);
         }
@@ -484,7 +578,10 @@ impl HydrationPolicyProvider for BybitAdapter {
     fn hydration_mode(&self, subscription: &StreamSubscription) -> HydrationMode {
         match subscription.channel {
             StreamChannel::OrderBook { .. } => HydrationMode::RestSnapshotThenWebSocketDelta,
-            StreamChannel::Trade | StreamChannel::Ticker => HydrationMode::Stateless,
+            StreamChannel::Trade
+            | StreamChannel::Ticker
+            | StreamChannel::Kline { .. }
+            | StreamChannel::AllLiquidation => HydrationMode::Stateless,
         }
     }
 }
@@ -653,6 +750,11 @@ struct ParsedOrderBookTopic<'a> {
     symbol: &'a str,
 }
 
+struct ParsedKlineTopic<'a> {
+    interval: &'a str,
+    symbol: &'a str,
+}
+
 fn parse_orderbook_topic(topic: &str) -> Result<ParsedOrderBookTopic<'_>, AdapterError> {
     let mut parts = topic.split('.');
     let root = parts.next();
@@ -670,6 +772,24 @@ fn parse_orderbook_topic(topic: &str) -> Result<ParsedOrderBookTopic<'_>, Adapte
         }
         _ => Err(AdapterError::InvalidMessage(format!(
             "invalid orderbook topic: {topic}"
+        ))),
+    }
+}
+
+fn parse_kline_topic(topic: &str) -> Result<ParsedKlineTopic<'_>, AdapterError> {
+    let mut parts = topic.split('.');
+    let root = parts.next();
+    let interval = parts.next();
+    let symbol = parts.next();
+
+    match (root, interval, symbol) {
+        (Some("kline"), Some(interval), Some(symbol))
+            if !interval.is_empty() && !symbol.is_empty() =>
+        {
+            Ok(ParsedKlineTopic { interval, symbol })
+        }
+        _ => Err(AdapterError::InvalidMessage(format!(
+            "invalid kline topic: {topic}"
         ))),
     }
 }
@@ -764,6 +884,45 @@ struct BybitTickerData {
     volume_24h: Option<String>,
     #[serde(rename = "turnover24h")]
     turnover_24h: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BybitKlineEnvelope {
+    data: Vec<BybitKlineData>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BybitKlineData {
+    start: i64,
+    end: i64,
+    interval: String,
+    open: String,
+    close: String,
+    high: String,
+    low: String,
+    volume: String,
+    turnover: String,
+    confirm: bool,
+    timestamp: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct BybitAllLiquidationEnvelope {
+    data: Vec<BybitAllLiquidationData>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BybitAllLiquidationData {
+    #[serde(rename = "T")]
+    timestamp_ms: i64,
+    #[serde(rename = "s")]
+    symbol: String,
+    #[serde(rename = "S")]
+    side: String,
+    #[serde(rename = "v")]
+    size: String,
+    #[serde(rename = "p")]
+    bankruptcy_price: String,
 }
 
 #[derive(Debug, Deserialize)]

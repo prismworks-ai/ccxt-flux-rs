@@ -5,7 +5,7 @@ This page is the exchange-specific guide for integrating `ccxt-flux-rs` with Byb
 Current scope:
 
 - Bybit V5 public market data
-- public order book hydration
+- public order book hydration plus stateless market streams
 - reconnect and resync-aware recovery
 - local sidecar delivery for Python and TypeScript apps
 
@@ -21,6 +21,10 @@ Exchange API:
 Implemented today:
 
 - `orderbook.{depth}.{symbol}` stream parsing
+- `publicTrade.{symbol}` stream parsing
+- `tickers.{symbol}` stream parsing
+- `kline.{interval}.{symbol}` stream parsing
+- `allLiquidation.{symbol}` stream parsing
 - REST snapshot bootstrap from `/v5/market/orderbook`
 - deterministic hydrated order book state
 - reconnect after stream close or parse failure
@@ -46,7 +50,7 @@ That means:
 
 - `ccxt` users keep `ccxt` for orders
 - Bybit native SDK users keep the native SDK for orders
-- both groups replace public order book streaming with the sidecar
+- both groups replace public market-data streaming with the sidecar
 
 Install by surface:
 
@@ -65,7 +69,11 @@ Spot example:
 ```bash
 RUST_LOG=info ccxt-flux-sidecar \
   --listen 127.0.0.1:9001 \
-  --stream bybit:spot:BTCUSDT:orderbook:50
+  --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --stream bybit:spot:BTCUSDT:trade \
+  --stream bybit:spot:BTCUSDT:ticker \
+  --stream bybit:spot:BTCUSDT:kline:5 \
+  --stream bybit:linear:BTCUSDT:allLiquidation
 ```
 
 Linear example:
@@ -83,6 +91,10 @@ listen: 127.0.0.1:9001
 json_logs: true
 streams:
   - bybit:spot:BTCUSDT:orderbook:50
+  - bybit:spot:BTCUSDT:trade
+  - bybit:spot:BTCUSDT:ticker
+  - bybit:spot:BTCUSDT:kline:5
+  - bybit:linear:BTCUSDT:allLiquidation
 outputs:
   - redis://127.0.0.1:6379/0?stream=ccxt-flux-books
   - unix:///tmp/ccxt-flux.sock
@@ -97,7 +109,11 @@ From a repo checkout:
 ```bash
 RUST_LOG=info cargo run -p ccxt-flux-sidecar -- \
   --listen 127.0.0.1:9001 \
-  --stream bybit:spot:BTCUSDT:orderbook:50
+  --stream bybit:spot:BTCUSDT:orderbook:50 \
+  --stream bybit:spot:BTCUSDT:trade \
+  --stream bybit:spot:BTCUSDT:ticker \
+  --stream bybit:spot:BTCUSDT:kline:5 \
+  --stream bybit:linear:BTCUSDT:allLiquidation
 ```
 
 Checked-in example assets:
@@ -109,10 +125,20 @@ Checked-in example assets:
 Useful flags:
 
 - `--stream bybit:<category>:<symbol>:orderbook:<depth>`
+- `--stream bybit:<category>:<symbol>:trade`
+- `--stream bybit:<category>:<symbol>:ticker`
+- `--stream bybit:<category>:<symbol>:kline:<interval>`
+- `--stream bybit:<category>:<symbol>:allLiquidation`
 - `--testnet`
 - `--json-logs`
 - `--prometheus-listen 127.0.0.1:9000`
 - `--capture-file ./captures/bybit-orderbook.jsonl`
+
+Category matters:
+
+- Bybit stream specs are `category + symbol`, not symbol alone.
+- `BTCUSDT` under `spot` is a different market from `BTCUSDT` under `linear`.
+- Use `bybit:spot:BTCUSDT:...` for spot and `bybit:linear:BTCUSDT:...` for the linear perpetual market. The same rule applies to `inverse` and `option`.
 
 ## Sidecar Routes
 
@@ -127,14 +153,9 @@ Per-stream routes:
 - `GET /v1alpha1/streams/{stream_id}/current`
 - `GET /v1alpha1/streams/{stream_id}/sse`
 
-Compatibility aliases for the primary configured Bybit stream:
-
-- `GET /v1/bybit/orderbook/current`
-- `GET /v1/bybit/orderbook/sse`
-
 ## Python + CCXT
 
-Keep `ccxt` for execution. Use the sidecar for the live book.
+Keep `ccxt` for execution. Use the sidecar for live order book, trade, ticker, kline, and liquidation data.
 
 ```bash
 pip install ccxt-flux-sidecar==0.1.0a3 ccxt
@@ -150,20 +171,50 @@ async def main():
     client = SidecarClient("http://127.0.0.1:9001")
 
     streams = await client.list_streams()
-    stream_id = streams.streams[0].id
+    orderbook_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "orderbook"
+    )
+    trade_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "trade"
+    )
+    ticker_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "ticker"
+    )
+    kline_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "kline"
+    )
+    liquidation_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "allLiquidation"
+    )
 
-    async for event in client.stream_orderbooks(stream_id):
-        book = event.book
-        print(book.symbol, book.sequence)
+    async for event in client.stream_orderbooks(orderbook_stream):
+        print("book", event.book.symbol, event.book.sequence)
+        break
+
+    async for event in client.stream_trades(trade_stream):
+        print("trade", event.trade.symbol, event.trade.price, event.trade.amount)
+        break
+
+    async for event in client.stream_tickers(ticker_stream):
+        print("ticker", event.ticker.symbol, event.ticker.bid, event.ticker.ask)
+        break
+
+    async for event in client.stream_klines(kline_stream):
+        print("kline", event.kline.symbol, event.kline.interval, event.kline.close)
+        break
+
+    async for event in client.stream_liquidations(liquidation_stream):
+        print("allLiquidation", event.liquidation.symbol, event.liquidation.size)
         # keep ccxt for execution
         # await exchange.create_order(...)
+        break
 
 asyncio.run(main())
 ```
 
 ## Python + Bybit Native SDK
 
-Keep the native SDK for trading and private APIs. Replace only your public order book websocket logic.
+Keep the native SDK for trading and private APIs. Replace only your public market-data websocket logic.
 
 ```bash
 pip install ccxt-flux-sidecar==0.1.0a3
@@ -176,11 +227,42 @@ from ccxt_flux_sidecar import SidecarClient
 async def main():
     client = SidecarClient("http://127.0.0.1:9001")
     streams = await client.list_streams()
-    stream_id = streams.streams[0].id
+    orderbook_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "orderbook"
+    )
+    trade_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "trade"
+    )
+    ticker_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "ticker"
+    )
+    kline_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "kline"
+    )
+    liquidation_stream = next(
+        stream.id for stream in streams.streams if stream.channel == "allLiquidation"
+    )
 
-    async for event in client.stream_orderbooks(stream_id):
-        print(event.book.bids[0].price, event.book.asks[0].price)
+    async for event in client.stream_orderbooks(orderbook_stream):
+        print("book", event.book.bids[0].price, event.book.asks[0].price)
+        break
+
+    async for event in client.stream_trades(trade_stream):
+        print("trade", event.trade.price, event.trade.amount)
+        break
+
+    async for event in client.stream_tickers(ticker_stream):
+        print("ticker", event.ticker.bid, event.ticker.ask, event.ticker.last)
+        break
+
+    async for event in client.stream_klines(kline_stream):
+        print("kline", event.kline.interval, event.kline.open, event.kline.close)
+        break
+
+    async for event in client.stream_liquidations(liquidation_stream):
+        print("allLiquidation", event.liquidation.side, event.liquidation.size)
         # native Bybit SDK order flow stays unchanged
+        break
 
 asyncio.run(main())
 ```
@@ -200,15 +282,62 @@ import { SidecarClient } from "@ccxt-flux/sidecar-client";
 const exchange = new ccxt.bybit();
 const client = new SidecarClient("http://127.0.0.1:9001");
 const streams = await client.listStreams();
-const streamId = streams.streams[0].id;
+const orderbookStream = streams.streams.find((stream) => stream.channel === "orderbook");
+const tradeStream = streams.streams.find((stream) => stream.channel === "trade");
+const tickerStream = streams.streams.find((stream) => stream.channel === "ticker");
+const klineStream = streams.streams.find((stream) => stream.channel === "kline");
+const liquidationStream = streams.streams.find(
+  (stream) => stream.channel === "allLiquidation",
+);
 
-const stream = client.streamOrderbooks(streamId, async (event) => {
+if (!orderbookStream || !tradeStream || !tickerStream || !klineStream || !liquidationStream) {
+  throw new Error("expected orderbook, trade, ticker, kline, and allLiquidation streams");
+}
+
+const bookStream = client.streamOrderbooks(orderbookStream.id, async (event) => {
+  if (event.event === "warning") {
+    return;
+  }
   console.log(event.book.symbol, event.book.sequence);
   // keep ccxt for execution
   // await exchange.createOrder(...)
 });
 
-setTimeout(() => stream.close(), 30_000);
+const tradeStreamHandle = client.streamTrades(tradeStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.trade.symbol, event.trade.price, event.trade.amount);
+});
+
+const tickerStreamHandle = client.streamTickers(tickerStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.ticker.symbol, event.ticker.bid, event.ticker.ask, event.ticker.last);
+});
+
+const klineStreamHandle = client.streamKlines(klineStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.kline.symbol, event.kline.interval, event.kline.close);
+});
+
+const liquidationStreamHandle = client.streamLiquidations(liquidationStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.liquidation.symbol, event.liquidation.side, event.liquidation.size);
+});
+
+setTimeout(() => {
+  bookStream.close();
+  tradeStreamHandle.close();
+  tickerStreamHandle.close();
+  klineStreamHandle.close();
+  liquidationStreamHandle.close();
+}, 30_000);
 ```
 
 ## TypeScript + Bybit Native SDK
@@ -224,13 +353,60 @@ import { SidecarClient } from "@ccxt-flux/sidecar-client";
 
 const client = new SidecarClient("http://127.0.0.1:9001");
 const streams = await client.listStreams();
-const streamId = streams.streams[0].id;
+const orderbookStream = streams.streams.find((stream) => stream.channel === "orderbook");
+const tradeStream = streams.streams.find((stream) => stream.channel === "trade");
+const tickerStream = streams.streams.find((stream) => stream.channel === "ticker");
+const klineStream = streams.streams.find((stream) => stream.channel === "kline");
+const liquidationStream = streams.streams.find(
+  (stream) => stream.channel === "allLiquidation",
+);
 
-const stream = client.streamOrderbooks(streamId, (event) => {
+if (!orderbookStream || !tradeStream || !tickerStream || !klineStream || !liquidationStream) {
+  throw new Error("expected orderbook, trade, ticker, kline, and allLiquidation streams");
+}
+
+const stream = client.streamOrderbooks(orderbookStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
   console.log(event.book.bids[0]?.price, event.book.asks[0]?.price);
 });
 
-setTimeout(() => stream.close(), 30_000);
+const trades = client.streamTrades(tradeStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.trade.price, event.trade.amount);
+});
+
+const tickers = client.streamTickers(tickerStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.ticker.bid, event.ticker.ask, event.ticker.last);
+});
+
+const klines = client.streamKlines(klineStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.kline.interval, event.kline.open, event.kline.close);
+});
+
+const liquidations = client.streamLiquidations(liquidationStream.id, (event) => {
+  if (event.event === "warning") {
+    return;
+  }
+  console.log(event.liquidation.side, event.liquidation.size);
+});
+
+setTimeout(() => {
+  stream.close();
+  trades.close();
+  tickers.close();
+  klines.close();
+  liquidations.close();
+}, 30_000);
 ```
 
 ## Embedded Rust
