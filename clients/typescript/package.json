@@ -43,7 +43,7 @@
     "access": "public"
   },
   "dependencies": {
-    "eventsource": "^3.0.7"
+    "eventsource": "^4.1.0"
   },
   "devDependencies": {
     "typescript": "^5.8.2"
