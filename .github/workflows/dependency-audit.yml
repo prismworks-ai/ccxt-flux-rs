@@ -1,0 +1,46 @@
+name: Dependency Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 9 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: audit
+      - run: cargo install cargo-audit --version 0.22.2 --locked
+      - run: cargo audit --deny warnings
+
+  clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - run: npm ci --prefix clients/typescript
+      - run: npm audit --prefix clients/typescript
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - name: Export locked Python runtime dependencies
+        run: uv export --project clients/python --frozen --no-dev --no-emit-project --output-file requirements-audit.txt --quiet
+      - run: uvx --python 3.11 pip-audit -r requirements-audit.txt
+      - name: Audit Python build dependencies
+        run: |
+          uv run --no-project --python 3.11 python -c "import pathlib,tomllib; p=tomllib.loads(pathlib.Path('clients/python/pyproject.toml').read_text()); pathlib.Path('build-audit.txt').write_text('\n'.join(p['build-system']['requires']))"
+          uvx --python 3.11 pip-audit -r build-audit.txt

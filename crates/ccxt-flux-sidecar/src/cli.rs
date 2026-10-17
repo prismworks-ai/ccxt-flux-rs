@@ -198,7 +198,7 @@ impl Cli {
 fn load_file_config(path: &PathBuf) -> Result<ResolvedConfig, String> {
     let body = std::fs::read_to_string(path)
         .map_err(|error| format!("read config {}: {error}", path.display()))?;
-    let config: FileConfig = serde_yaml::from_str(&body)
+    let config: FileConfig = serde_saphyr::from_str(&body)
         .map_err(|error| format!("parse config {}: {error}", path.display()))?;
     if config.streams.is_empty() {
         return Err(format!(

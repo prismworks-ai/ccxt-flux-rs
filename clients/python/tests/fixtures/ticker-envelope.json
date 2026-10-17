@@ -1,0 +1,33 @@
+{
+  "schema_version": "v1alpha1",
+  "event": "ticker",
+  "recovery_mode": "steady_state",
+  "emitted_at_ms": 123,
+  "stream": {
+    "id": "bybit-spot-btcusdt-ticker",
+    "exchange": "bybit",
+    "channel": "ticker",
+    "symbol": "BTCUSDT",
+    "channel_parameter": null,
+    "category": "spot",
+    "market_type": "Spot",
+    "testnet": false
+  },
+  "engine": {
+    "phase": "Live",
+    "consecutive_failures": 0,
+    "successful_reconnects": 0,
+    "resync_count": 0,
+    "last_error": null
+  },
+  "ticker": {
+    "exchange": "bybit",
+    "symbol": "BTCUSDT",
+    "timestamp_ms": 123,
+    "bid": "100.1",
+    "ask": null,
+    "last": "100.2",
+    "base_volume": "12.5",
+    "quote_volume": null
+  }
+}

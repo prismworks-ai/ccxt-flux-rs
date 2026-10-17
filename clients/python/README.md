@@ -2,6 +2,8 @@
 
 Thin Python client for the versioned `ccxt-flux-sidecar` HTTP/SSE surface.
 
+Requires Python 3.11 or later. `uv sync --locked` installs the development environment from `uv.lock`. From the repository root, run `uv run --project clients/python --locked python -m unittest discover -s clients/python/tests -v` to verify HTTP/SSE behavior.
+
 For the full Bybit integration flow, see [docs/exchanges/BYBIT.md](/Users/rishirandhawa/projects/ccxt-flux-rs/docs/exchanges/BYBIT.md).
 
 Published on PyPI:

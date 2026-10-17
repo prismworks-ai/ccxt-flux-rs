@@ -2,6 +2,8 @@
 
 Thin TypeScript client for the versioned `ccxt-flux-sidecar` HTTP/SSE surface.
 
+Requires Node.js 22.12 or later. Development installs use `npm ci`; `npm test` builds the client and verifies HTTP/SSE behavior against a local server.
+
 For the full Bybit integration flow, see [docs/exchanges/BYBIT.md](/Users/rishirandhawa/projects/ccxt-flux-rs/docs/exchanges/BYBIT.md).
 
 Published on npm:

@@ -10,8 +10,13 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
-  - package-ecosystem: pip
+  - package-ecosystem: uv
     directory: "/clients/python"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  - package-ecosystem: github-actions
+    directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3

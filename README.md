@@ -5,7 +5,7 @@
 [![docs.rs](https://img.shields.io/docsrs/ccxt-flux-sidecar)](https://docs.rs/ccxt-flux-sidecar)
 [![PyPI](https://img.shields.io/pypi/v/ccxt-flux-sidecar.svg)](https://pypi.org/project/ccxt-flux-sidecar/)
 [![npm](https://img.shields.io/npm/v/%40ccxt-flux%2Fsidecar-client/alpha.svg)](https://www.npmjs.com/package/@ccxt-flux/sidecar-client)
-![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange)
+![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange)
 ![Async First](https://img.shields.io/badge/runtime-async--first-0a7ea4)
 ![Bybit V5](https://img.shields.io/badge/exchange-Bybit%20V5-18181b)
 
@@ -140,6 +140,8 @@ npm install /absolute/path/to/ccxt-flux-rs/clients/typescript
 ```
 
 ## Project Direction
+
+Development requires Rust 1.89+, Python 3.11+, and Node.js 22.12+. Rust, Python, and TypeScript dependency resolutions are checked in as `Cargo.lock`, `clients/python/uv.lock`, and `clients/typescript/package-lock.json`. CI checks the minimum Rust version and runs client transport tests. Dependency Audit checks RustSec, npm, and Python advisories on pushes, pull requests, and weekly; Dependabot covers Cargo, npm, uv, and GitHub Actions.
 
 This is not intended to be a full rewrite of CCXT in Rust.
 
