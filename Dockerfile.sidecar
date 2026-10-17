@@ -1,0 +1,13 @@
+# Sidecar Dockerfile using the nightly Rust toolchain
+FROM rustlang/rust:nightly-slim AS builder
+WORKDIR /app
+RUN apt-get update && apt-get install -y pkg-config libssl-dev git && rm -rf /var/lib/apt/lists/*
+COPY . .
+RUN cargo build --release --locked -p ccxt-flux-sidecar
+
+# Use same base for runtime to ensure glibc compatibility
+FROM rustlang/rust:nightly-slim
+RUN apt-get update && apt-get install -y ca-certificates libssl3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=builder /app/target/release/ccxt-flux-sidecar /usr/local/bin/
+ENTRYPOINT ["ccxt-flux-sidecar"]

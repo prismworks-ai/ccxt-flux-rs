@@ -1,0 +1,5 @@
+target/
+clients/
+examples/
+.git/
+docs/
