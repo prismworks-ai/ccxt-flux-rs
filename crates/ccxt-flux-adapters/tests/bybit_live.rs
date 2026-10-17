@@ -30,7 +30,7 @@ async fn bybit_live_bootstrap_and_receive_updates() -> Result<(), AdapterError> 
         ),
     )
     .await
-    .expect("bootstrap timeout")?;
+    .unwrap_or_else(|error| panic!("bootstrap timeout: {error}; health: {health:?}"))?;
 
     assert_eq!(outcome.decision, HydrationDecision::Applied);
     assert_eq!(health.phase, EnginePhase::Live);
@@ -68,7 +68,7 @@ async fn bybit_live_reconnect_and_resync_rebootstrap() -> Result<(), AdapterErro
         ),
     )
     .await
-    .expect("startup timeout")?;
+    .unwrap_or_else(|error| panic!("startup timeout: {error}; health: {health:?}"))?;
 
     engine.close().await?;
 
@@ -84,7 +84,7 @@ async fn bybit_live_reconnect_and_resync_rebootstrap() -> Result<(), AdapterErro
         ),
     )
     .await
-    .expect("reconnect timeout")?;
+    .unwrap_or_else(|error| panic!("reconnect timeout: {error}; health: {health:?}"))?;
     let hydrator = reconnect_bootstrap.hydrator;
 
     assert_eq!(
@@ -122,7 +122,7 @@ async fn bybit_live_reconnect_and_resync_rebootstrap() -> Result<(), AdapterErro
         ),
     )
     .await
-    .expect("resync timeout")?;
+    .unwrap_or_else(|error| panic!("resync timeout: {error}; health: {health:?}"))?;
 
     assert_eq!(
         resync_bootstrap.outcome.decision,
@@ -155,7 +155,7 @@ async fn bybit_live_soak_maintains_live_book_for_window() -> Result<(), AdapterE
         ),
     )
     .await
-    .expect("bootstrap timeout")?;
+    .unwrap_or_else(|error| panic!("bootstrap timeout: {error}; health: {health:?}"))?;
 
     let soak_secs = std::env::var("CCXT_FLUX_BYBIT_SOAK_SECS")
         .ok()
@@ -196,6 +196,13 @@ fn build_engine() -> AsyncMarketDataEngine<
     TokioWebSocketConnection,
     HttpOrderBookSnapshotClient<fn(&str, &str) -> Result<OrderBook, AdapterError>>,
 > {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("ccxt_flux_core=info")),
+        )
+        .with_test_writer()
+        .try_init();
     let adapter = BybitAdapter::new(BybitMarketCategory::Spot, false);
     let connection = TokioWebSocketConnection::new();
     let snapshot_client = HttpOrderBookSnapshotClient::new(

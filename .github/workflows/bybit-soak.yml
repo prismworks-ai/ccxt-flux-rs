@@ -16,10 +16,13 @@ concurrency:
 
 jobs:
   soak:
-    runs-on: ubuntu-latest
+    # Set this to a runner label with permitted Bybit network access.
+    # GitHub's default Ubuntu pool may allocate US IPs blocked by Bybit.
+    runs-on: ${{ vars.BYBIT_SOAK_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       RUST_BACKTRACE: "1"
+      RUST_LOG: ccxt_flux_core=info
       CCXT_FLUX_BYBIT_SYMBOL: BTCUSDT
       CCXT_FLUX_BYBIT_SOAK_SECS: ${{ inputs.soak_seconds || '300' }}
     steps:
@@ -33,4 +36,4 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run ignored Bybit soak test
-        run: cargo test -p ccxt-flux-adapters --test bybit_live bybit_live_soak_maintains_live_book_for_window -- --ignored --nocapture
+        run: cargo test --locked -p ccxt-flux-adapters --test bybit_live bybit_live_soak_maintains_live_book_for_window -- --ignored --nocapture

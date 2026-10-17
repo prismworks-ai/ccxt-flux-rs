@@ -313,7 +313,6 @@ mod tests {
 
     #[tokio::test]
     async fn runtime_setup_builds_output_sinks_from_resolved_config() {
-        let path = std::env::temp_dir().join("ccxt-flux-sidecar-runtime-test.sock");
         let config = ResolvedConfig {
             listen: "127.0.0.1:9001".parse().unwrap(),
             stream_configs: vec![
@@ -326,7 +325,10 @@ mod tests {
                 .expect("stream configs")
                 .remove(0),
             ],
-            outputs: vec![OutputConfig::Unix { path: path.clone() }],
+            outputs: vec![OutputConfig::Redis {
+                url: "redis://127.0.0.1:6379/0".to_string(),
+                stream: "books".to_string(),
+            }],
             json_logs: false,
             prometheus_listen: None,
             capture_file: None,
@@ -337,7 +339,5 @@ mod tests {
         let setup = build_runtime_setup(&config).expect("runtime setup");
         assert_eq!(setup.states.len(), 1);
         assert_eq!(setup.stream_configs.len(), 1);
-
-        let _ = std::fs::remove_file(path);
     }
 }

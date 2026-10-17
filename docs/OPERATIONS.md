@@ -209,6 +209,9 @@ Scheduled automation:
 
 - [.github/workflows/bybit-soak.yml](/Users/rishirandhawa/projects/ccxt-flux-rs/.github/workflows/bybit-soak.yml) runs the bounded soak test on a daily schedule and supports manual dispatch with a custom soak duration
 - the same workflow is the current default long-run automation hook for Bybit and should be extended with longer windows before broader production claims are made
+- Set the repository variable `BYBIT_SOAK_RUNNER` to a runner label with permitted Bybit network access for reliable scheduled runs. The default `ubuntu-latest` pool can allocate US IPs, which [Bybit blocks](https://bybit-exchange.github.io/docs/v5/guide). A longer timeout does not resolve an IP restriction. Leave failures visible until an appropriate runner is configured.
+- Live tests emit the engine's connection and snapshot retry logs. Bootstrap timeout messages include engine health and the last recorded error to distinguish network restrictions from hydration failures.
+- Release builds use `macos-15-intel` for Intel macOS and `macos-15` for Apple Silicon. Windows supports Redis and HTTP/SSE outputs; Unix socket output returns an explicit unsupported-platform error. CI runs workspace tests on Linux and Windows.
 
 ## Recommended Production Usage Today
 

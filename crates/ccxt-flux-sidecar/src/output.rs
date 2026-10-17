@@ -1,15 +1,16 @@
 use crate::api::StreamEnvelope;
 use redis::aio::MultiplexedConnection;
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+#[cfg(unix)]
+use std::{fs, path::Path};
+use std::{path::PathBuf, sync::Arc};
+use tokio::sync::Mutex;
+#[cfg(unix)]
 use tokio::{
     io::AsyncWriteExt,
     net::{UnixListener, UnixStream},
-    sync::{Mutex, broadcast},
+    sync::broadcast,
 };
+#[cfg(unix)]
 use tracing::warn;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +73,7 @@ pub(crate) fn build_output_sinks(configs: &[OutputConfig]) -> Result<Vec<Arc<Out
 
 pub(crate) enum OutputSink {
     Redis(RedisStreamOutput),
+    #[cfg(unix)]
     Unix(UnixSocketOutput),
 }
 
@@ -82,13 +84,20 @@ impl OutputSink {
                 url.clone(),
                 stream.clone(),
             ))),
+            #[cfg(unix)]
             OutputConfig::Unix { path } => Ok(Self::Unix(UnixSocketOutput::new(path.clone())?)),
+            #[cfg(not(unix))]
+            OutputConfig::Unix { .. } => Err(
+                "unix socket output is not supported on this platform; use Redis or HTTP/SSE"
+                    .to_string(),
+            ),
         }
     }
 
     pub async fn publish(&self, envelope: &StreamEnvelope) -> Result<(), String> {
         match self {
             Self::Redis(output) => output.publish(envelope).await,
+            #[cfg(unix)]
             Self::Unix(output) => output.publish(envelope).await,
         }
     }
@@ -144,10 +153,12 @@ impl RedisStreamOutput {
     }
 }
 
+#[cfg(unix)]
 pub(crate) struct UnixSocketOutput {
     events: broadcast::Sender<String>,
 }
 
+#[cfg(unix)]
 impl UnixSocketOutput {
     fn new(path: PathBuf) -> Result<Self, String> {
         prepare_socket_path(&path)?;
@@ -166,6 +177,7 @@ impl UnixSocketOutput {
     }
 }
 
+#[cfg(unix)]
 fn prepare_socket_path(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| {
@@ -179,6 +191,7 @@ fn prepare_socket_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn spawn_unix_socket_dispatcher(listener: UnixListener, events: broadcast::Sender<String>) {
     tokio::spawn(async move {
         loop {
@@ -198,6 +211,7 @@ fn spawn_unix_socket_dispatcher(listener: UnixListener, events: broadcast::Sende
     });
 }
 
+#[cfg(unix)]
 async fn forward_unix_socket_client(
     mut stream: UnixStream,
     mut receiver: broadcast::Receiver<String>,
@@ -222,16 +236,19 @@ async fn forward_unix_socket_client(
 #[cfg(test)]
 mod tests {
     use super::{OutputConfig, OutputSink, parse_output_specs};
+    #[cfg(unix)]
     use crate::api::{OrderBookEnvelope, SCHEMA_VERSION, StreamDescriptor, StreamEnvelope};
+    #[cfg(unix)]
     use ccxt_flux_core::{
         BookSyncState, EngineHealth, HydrationDecision, MarketType, OrderBook, OrderBookLevel,
         SequenceWindow, SyncStatus,
     };
+    #[cfg(unix)]
     use rust_decimal::Decimal;
-    use std::{
-        path::PathBuf,
-        time::{SystemTime, UNIX_EPOCH},
-    };
+    use std::path::PathBuf;
+    #[cfg(unix)]
+    use std::time::{SystemTime, UNIX_EPOCH};
+    #[cfg(unix)]
     use tokio::{
         io::{AsyncBufReadExt, BufReader},
         net::UnixStream,
@@ -260,6 +277,18 @@ mod tests {
         );
     }
 
+    #[cfg(not(unix))]
+    #[test]
+    fn unix_output_reports_unsupported_platform() {
+        let result = OutputSink::from_config(&OutputConfig::Unix {
+            path: PathBuf::from("ccxt-flux.sock"),
+        });
+        assert!(
+            matches!(result, Err(message) if message.contains("not supported on this platform"))
+        );
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn unix_output_streams_jsonl_payloads_to_connected_clients() {
         let path = unique_socket_path();
@@ -286,6 +315,7 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    #[cfg(unix)]
     fn unique_socket_path() -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -294,6 +324,7 @@ mod tests {
         std::env::temp_dir().join(format!("ccxt-flux-sidecar-{nanos}.sock"))
     }
 
+    #[cfg(unix)]
     fn sample_envelope() -> StreamEnvelope {
         StreamEnvelope::OrderBook(OrderBookEnvelope {
             schema_version: SCHEMA_VERSION,
