@@ -18,6 +18,7 @@ jobs:
   build-binaries:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +71,9 @@ jobs:
       - name: Build sidecar binary
         run: cargo build --release --locked -p ccxt-flux-sidecar --target ${{ matrix.target }}
 
+      - name: Smoke-test sidecar binary
+        run: ./target/${{ matrix.target }}/release/${{ matrix.binary_name }} --help
+
       - name: Package Unix archive
         if: runner.os != 'Windows'
         shell: bash
@@ -108,9 +112,8 @@ jobs:
           name: ${{ matrix.target }}
           path: ${{ env.ARCHIVE }}
 
-  publish-release-assets:
-    name: Publish release assets
-    if: github.event_name == 'release'
+  package-release-assets:
+    name: Package release assets
     needs: build-binaries
     runs-on: ubuntu-latest
 
@@ -128,7 +131,14 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS.txt
 
+      - name: Upload archives and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidecar-bundle
+          path: dist/*
+
       - name: Upload release assets
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*

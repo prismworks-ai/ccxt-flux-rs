@@ -113,19 +113,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Current distribution status:
 
-- GitHub repo and prereleases: yes, with prebuilt `ccxt-flux-sidecar` archives attached on tagged releases
-- npm package: published as `@ccxt-flux/sidecar-client@0.1.0-alpha.3`
-- PyPI package: published as `ccxt-flux-sidecar==0.1.0a3`
+- GitHub repo and prereleases: available; the `v0.1.0-alpha.3` prerelease currently has no binary assets. Manual Release Sidecar workflow runs provide development archives and checksums as Actions artifacts.
+- npm package: latest verified publication is `@ccxt-flux/sidecar-client@0.1.0-alpha.2`; alpha.3 publishing is pending registry access
+- PyPI package: latest verified publication is `ccxt-flux-sidecar==0.1.0a2`; alpha.3 publishing is pending registry access
 - crates.io crates: published at `0.1.0-alpha.3`
 
 Install by surface:
 
 ```bash
-pip install ccxt-flux-sidecar==0.1.0a3
+pip install ccxt-flux-sidecar==0.1.0a2
 npm install @ccxt-flux/sidecar-client@alpha
 cargo install ccxt-flux-sidecar --version 0.1.0-alpha.3
 cargo add ccxt-flux-adapters@0.1.0-alpha.3
 cargo add ccxt-flux-core@0.1.0-alpha.3
+```
+
+The examples on `main` use newer client APIs than the published alpha.2 clients. To run those examples, build the sidecar and install the clients from the same checkout:
+
+```bash
+cargo install --path crates/ccxt-flux-sidecar --locked
+pip install ./clients/python
+npm --prefix clients/typescript ci
+npm --prefix clients/typescript run build
+# From the consuming TypeScript project:
+npm install /absolute/path/to/ccxt-flux-rs/clients/typescript
 ```
 
 ## Project Direction
